@@ -20,6 +20,7 @@ internal static class Win32Interop
 
     public const int SW_SHOW = 5;
     public const int SW_RESTORE = 9;
+    public const uint GW_HWNDPREV = 3;
 
     public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
     public const uint EVENT_SYSTEM_MINIMIZESTART = 0x0016;
@@ -110,6 +111,9 @@ internal static class Win32Interop
     [DllImport("user32.dll")]
     public static extern bool IsChild(IntPtr hWndParent, IntPtr hWnd);
 
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
@@ -194,6 +198,27 @@ internal static class Win32Interop
         if (hwnd == IntPtr.Zero) return;
         var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
         DwmExtendFrameIntoClientArea(hwnd, ref margins);
+    }
+
+    /// <summary>
+    /// Returns true if <paramref name="targetAboveHwnd"/> currently sits in front of <paramref name="hwnd"/>
+    /// in the Win32 Z-order (for example, when a fullscreen game restores and promotes itself over a topmost HUD).
+    /// </summary>
+    public static bool IsWindowBehind(IntPtr hwnd, IntPtr targetAboveHwnd)
+    {
+        if (hwnd == IntPtr.Zero || targetAboveHwnd == IntPtr.Zero || hwnd == targetAboveHwnd)
+            return false;
+
+        var cur = hwnd;
+        for (var i = 0; i < 64; i++)
+        {
+            cur = GetWindow(cur, GW_HWNDPREV);
+            if (cur == IntPtr.Zero)
+                return false;
+            if (cur == targetAboveHwnd)
+                return true;
+        }
+        return false;
     }
 
     public static void ForceForegroundWindow(IntPtr targetHwnd)

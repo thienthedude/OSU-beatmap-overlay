@@ -42,11 +42,18 @@ public sealed class OsuWindowTracker : IDisposable
 
     public void RestoreFocusToOsu()
     {
+        if (_osuHwnd == IntPtr.Zero || !Win32Interop.IsWindow(_osuHwnd))
+        {
+            LocateOsuWindow();
+        }
+
         if (_osuHwnd != IntPtr.Zero && Win32Interop.IsWindow(_osuHwnd))
         {
             Win32Interop.ForceForegroundWindow(_osuHwnd);
         }
     }
+
+    public void ForceRefreshNow() => RefreshState();
 
     private void InstallGlobalHooks()
     {

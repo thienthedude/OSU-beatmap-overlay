@@ -35,6 +35,7 @@ public partial class App : System.Windows.Application
     private LiveHudWindow _liveHudWindow = null!;
     private BridgeController _bridge = null!;
     private bool? _lastReportedOsuFullscreen;
+    private bool _wasOsuForegroundVisible;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -157,6 +158,14 @@ public partial class App : System.Windows.Application
 
             RefreshFloatingHandle();
             RefreshLiveHud();
+
+            var isOsuFgVisible = state.IsRunning && state.IsForeground && !state.IsMinimized;
+            if (isOsuFgVisible && !_wasOsuForegroundVisible && !_overlayWindow.IsOverlayVisible)
+            {
+                ScheduleFullscreenZOrderReassert();
+            }
+            _wasOsuForegroundVisible = isOsuFgVisible;
+
             _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
         };
 
@@ -246,7 +255,8 @@ public partial class App : System.Windows.Application
             _osuTracker.CurrentState,
             _telemetry.Latest,
             _settings.Current,
-            _overlayWindow.IsOverlayVisible);
+            _overlayWindow.IsOverlayVisible,
+            _osuTracker.OsuWindowHandle);
     }
 
     private void RefreshFloatingHandle()
@@ -320,12 +330,56 @@ public partial class App : System.Windows.Application
     private void CloseOverlayAndRestoreFocus()
     {
         var wasAttached = !_overlayWindow.IsStandaloneMode;
-        _overlayWindow.HideOverlay();
         if (wasAttached)
         {
+            // Restore & activate osu! BEFORE hiding our active overlay window so Windows
+            // still grants our process the foreground lock (critical when restoring Fullscreen osu!).
             _osuTracker.RestoreFocusToOsu();
         }
+
+        _overlayWindow.HideOverlay();
+
+        if (wasAttached)
+        {
+            _osuTracker.ForceRefreshNow();
+        }
+
         RefreshFloatingHandle();
+        RefreshLiveHud();
+
+        if (wasAttached)
+        {
+            ScheduleFullscreenZOrderReassert();
+        }
+    }
+
+    private void ScheduleFullscreenZOrderReassert()
+    {
+        // When osu! returns to Fullscreen (Windows 11 FSO / DXGI Flip), it promotes its HWND above
+        // existing topmost overlays ~100-400ms after gaining foreground. Re-check and lift cleanly.
+        foreach (var delayMs in new[] { 120, 350, 800 })
+        {
+            _ = Task.Delay(delayMs).ContinueWith(_ =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (_overlayWindow.IsOverlayVisible)
+                        return;
+
+                    _osuTracker.ForceRefreshNow();
+                    RefreshFloatingHandle();
+                    RefreshLiveHud();
+
+                    var state = _osuTracker.CurrentState;
+                    if (state.IsRunning && state.IsForeground && !state.IsMinimized)
+                    {
+                        var osuHwnd = _osuTracker.OsuWindowHandle;
+                        _floatingHandle.EnsureAboveOsu(osuHwnd);
+                        _liveHudWindow.EnsureAboveOsu(osuHwnd);
+                    }
+                });
+            });
+        }
     }
 
     private async Task HandleCopiedBeatmapLinkAsync(ParsedBeatmapReference reference)

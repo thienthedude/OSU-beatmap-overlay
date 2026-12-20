@@ -80,6 +80,28 @@ public partial class FloatingHandleWindow : Window
             Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);
     }
 
+    public void EnsureAboveOsu(IntPtr osuHwnd = default)
+    {
+        if (!IsVisible)
+            return;
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero)
+            return;
+
+        if (osuHwnd == IntPtr.Zero || Win32Interop.IsWindowBehind(hwnd, osuHwnd))
+        {
+            Win32Interop.SetWindowPos(
+                hwnd,
+                Win32Interop.HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);
+        }
+    }
+
     private void SyncAccentHue(int hue)
     {
         if (_cachedHue == hue) return;

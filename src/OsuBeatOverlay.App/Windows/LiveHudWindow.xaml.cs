@@ -31,6 +31,7 @@ public partial class LiveHudWindow : Window
     private OsuWindowState _lastOsuState = OsuWindowState.NotRunning;
     private string _lastPosition = "BottomRight";
     private string _lastMonitorMode = "OsuMonitor";
+    private IntPtr _lastOsuHwnd = IntPtr.Zero;
 
     public LiveHudWindow()
     {
@@ -38,8 +39,31 @@ public partial class LiveHudWindow : Window
         SizeChanged += (_, _) =>
         {
             if (IsVisible && _lastOsuState.IsRunning)
-                PositionOverOsuIfChanged(_lastOsuState, _lastPosition, _lastMonitorMode);
+                PositionOverOsuIfChanged(_lastOsuState, _lastPosition, _lastMonitorMode, _lastOsuHwnd);
         };
+    }
+
+    public void EnsureAboveOsu(IntPtr osuHwnd = default)
+    {
+        if (!IsVisible)
+            return;
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero)
+            return;
+
+        var checkHwnd = osuHwnd != IntPtr.Zero ? osuHwnd : _lastOsuHwnd;
+        if (checkHwnd == IntPtr.Zero || Win32Interop.IsWindowBehind(hwnd, checkHwnd))
+        {
+            Win32Interop.SetWindowPos(
+                hwnd,
+                Win32Interop.HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);
+        }
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -56,7 +80,8 @@ public partial class LiveHudWindow : Window
         OsuWindowState osuState,
         LiveGameplayTelemetry telemetry,
         AppSettings settings,
-        bool overlayOpen)
+        bool overlayOpen,
+        IntPtr osuHwnd = default)
     {
         var anySectionVisible = settings.LiveHudShowPp || settings.LiveHudShowHits;
         var gameplayMatches = telemetry.IsPlayingOrResults || settings.LiveHudShowInMenu;
@@ -277,6 +302,7 @@ public partial class LiveHudWindow : Window
         _lastOsuState = osuState;
         _lastPosition = settings.LiveHudPosition;
         _lastMonitorMode = useSecondaryMonitor ? "SecondaryMonitor" : "OsuMonitor";
+        _lastOsuHwnd = osuHwnd;
 
         if (!IsVisible)
         {
@@ -288,7 +314,7 @@ public partial class LiveHudWindow : Window
             UpdateLayout();
         }
 
-        PositionOverOsuIfChanged(osuState, settings.LiveHudPosition, _lastMonitorMode);
+        PositionOverOsuIfChanged(osuState, settings.LiveHudPosition, _lastMonitorMode, osuHwnd);
     }
 
     private void EnsureAccentBrushes(int accentHue)
@@ -306,7 +332,7 @@ public partial class LiveHudWindow : Window
         PpProgressFill.Background = _accentBrush;
     }
 
-    private void PositionOverOsuIfChanged(OsuWindowState osuState, string position, string monitorMode)
+    private void PositionOverOsuIfChanged(OsuWindowState osuState, string position, string monitorMode, IntPtr osuHwnd)
     {
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero)
@@ -316,8 +342,9 @@ public partial class LiveHudWindow : Window
         var targetTop = osuState.Top;
         var targetWidth = osuState.Width;
         var targetHeight = osuState.Height;
+        var isSecondary = string.Equals(monitorMode, "SecondaryMonitor", StringComparison.OrdinalIgnoreCase);
 
-        if (string.Equals(monitorMode, "SecondaryMonitor", StringComparison.OrdinalIgnoreCase))
+        if (isSecondary)
         {
             var screens = System.Windows.Forms.Screen.AllScreens;
             if (screens.Length > 1)
@@ -366,7 +393,8 @@ public partial class LiveHudWindow : Window
                 break;
         }
 
-        if (x == _lastPosX && y == _lastPosY && pxW == _lastPosW && pxH == _lastPosH)
+        var behindOsu = !isSecondary && osuHwnd != IntPtr.Zero && Win32Interop.IsWindowBehind(hwnd, osuHwnd);
+        if (!behindOsu && x == _lastPosX && y == _lastPosY && pxW == _lastPosW && pxH == _lastPosH)
             return;
 
         _lastPosX = x;
