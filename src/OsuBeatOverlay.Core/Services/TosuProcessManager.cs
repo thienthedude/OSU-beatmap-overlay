@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using OsuBeatOverlay.Core.Models;
 
 namespace OsuBeatOverlay.Core.Services;
 
@@ -16,6 +17,7 @@ public sealed partial class TosuProcessManager : IDisposable
     private string _managedSourcePath = string.Empty;
     private string _managedRuntimePath = string.Empty;
     private int _managedPort;
+    private bool _managedIngameOverlay;
     private string _lastResolvedPath = string.Empty;
     private string _lastError = string.Empty;
     private bool _disposed;
@@ -31,6 +33,23 @@ public sealed partial class TosuProcessManager : IDisposable
                 return _managedProcess is not null && !_managedProcess.HasExited;
             }
         }
+    }
+
+    public bool IsIngameOverlayActive
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _managedProcess is not null && !_managedProcess.HasExited && _managedIngameOverlay;
+            }
+        }
+    }
+
+    public string GetIngameHudUrl(string telemetryEndpoint)
+    {
+        var port = ExtractPort(telemetryEndpoint, 24050);
+        return $"http://127.0.0.1:{port}/{TosuIngameHudExporter.FolderName}/index.html";
     }
 
     public bool IsAnyTosuRunning()
@@ -196,7 +215,9 @@ public sealed partial class TosuProcessManager : IDisposable
         bool liveHudEnabled,
         bool autoManageTosu,
         string? configuredTosuPath,
-        string telemetryEndpoint)
+        string telemetryEndpoint,
+        bool enableIngameOverlay = false,
+        AppSettings? hudSettings = null)
     {
         lock (_lock)
         {
@@ -220,13 +241,18 @@ public sealed partial class TosuProcessManager : IDisposable
                 return;
             }
 
-            // Already running our managed process for the same path & port?
+            // Already running our managed process for the same path, port & ingame overlay flag?
             var desiredPort = ExtractPort(telemetryEndpoint, 24050);
             if (_managedProcess is not null && !_managedProcess.HasExited)
             {
                 if (string.Equals(_managedSourcePath, _lastResolvedPath, StringComparison.OrdinalIgnoreCase) &&
-                    _managedPort == desiredPort)
+                    _managedPort == desiredPort &&
+                    _managedIngameOverlay == enableIngameOverlay)
                 {
+                    if (!string.IsNullOrWhiteSpace(_managedRuntimePath))
+                    {
+                        TosuIngameHudExporter.EnsureIngameHudAssets(_managedRuntimePath, hudSettings);
+                    }
                     StateChanged?.Invoke();
                     return;
                 }
@@ -240,12 +266,16 @@ public sealed partial class TosuProcessManager : IDisposable
                 return;
             }
 
-            StartManagedLocked(_lastResolvedPath, telemetryEndpoint);
+            StartManagedLocked(_lastResolvedPath, telemetryEndpoint, enableIngameOverlay, hudSettings);
             StateChanged?.Invoke();
         }
     }
 
-    public void Restart(string? configuredTosuPath, string telemetryEndpoint)
+    public void Restart(
+        string? configuredTosuPath,
+        string telemetryEndpoint,
+        bool enableIngameOverlay = false,
+        AppSettings? hudSettings = null)
     {
         lock (_lock)
         {
@@ -261,12 +291,15 @@ public sealed partial class TosuProcessManager : IDisposable
                 return;
             }
 
-            StartManagedLocked(_lastResolvedPath, telemetryEndpoint);
+            StartManagedLocked(_lastResolvedPath, telemetryEndpoint, enableIngameOverlay, hudSettings);
             StateChanged?.Invoke();
         }
     }
 
-    public static void EnsureSilentSafeTosuEnv(string tosuExePath, string telemetryEndpoint)
+    public static void EnsureSilentSafeTosuEnv(
+        string tosuExePath,
+        string telemetryEndpoint,
+        bool enableIngameOverlay = false)
     {
         var dir = Path.GetDirectoryName(tosuExePath);
         if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
@@ -278,7 +311,8 @@ public sealed partial class TosuProcessManager : IDisposable
         var enforced = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["OPEN_DASHBOARD_ON_STARTUP"] = "false",
-            ["ENABLE_INGAME_OVERLAY"] = "false", // Prevent tosu from injecting any DLL into osu!.exe
+            // Default false keeps 100% zero DLL injection into osu!.exe; true only when explicitly opted-in for Exclusive Fullscreen
+            ["ENABLE_INGAME_OVERLAY"] = enableIngameOverlay ? "true" : "false",
             ["SERVER_IP"] = "127.0.0.1",
             ["SERVER_PORT"] = port.ToString(),
         };
@@ -333,12 +367,18 @@ public sealed partial class TosuProcessManager : IDisposable
         }
     }
 
-    private void StartManagedLocked(string sourceExePath, string telemetryEndpoint)
+    private void StartManagedLocked(
+        string sourceExePath,
+        string telemetryEndpoint,
+        bool enableIngameOverlay,
+        AppSettings? hudSettings)
     {
         try
         {
             var runtimeExePath = PrepareRuntimeExecutablePath(sourceExePath);
-            EnsureSilentSafeTosuEnv(runtimeExePath, telemetryEndpoint);
+            EnsureSilentSafeTosuEnv(runtimeExePath, telemetryEndpoint, enableIngameOverlay);
+            TosuIngameHudExporter.EnsureIngameHudAssets(runtimeExePath, hudSettings);
+
             var workDir = Path.GetDirectoryName(runtimeExePath) ?? AppContext.BaseDirectory;
             var port = ExtractPort(telemetryEndpoint, 24050);
 
@@ -353,7 +393,7 @@ public sealed partial class TosuProcessManager : IDisposable
                 RedirectStandardError = true,
             };
             psi.Environment["OPEN_DASHBOARD_ON_STARTUP"] = "false";
-            psi.Environment["ENABLE_INGAME_OVERLAY"] = "false";
+            psi.Environment["ENABLE_INGAME_OVERLAY"] = enableIngameOverlay ? "true" : "false";
             psi.Environment["SERVER_IP"] = "127.0.0.1";
             psi.Environment["SERVER_PORT"] = port.ToString();
 
@@ -376,6 +416,7 @@ public sealed partial class TosuProcessManager : IDisposable
                         _managedSourcePath = string.Empty;
                         _managedRuntimePath = string.Empty;
                         _managedPort = 0;
+                        _managedIngameOverlay = false;
                     }
                 }
                 StateChanged?.Invoke();
@@ -394,6 +435,7 @@ public sealed partial class TosuProcessManager : IDisposable
             _managedSourcePath = sourceExePath;
             _managedRuntimePath = runtimeExePath;
             _managedPort = port;
+            _managedIngameOverlay = enableIngameOverlay;
             _lastError = string.Empty;
         }
         catch (Exception ex)
@@ -473,6 +515,7 @@ public sealed partial class TosuProcessManager : IDisposable
         _managedSourcePath = string.Empty;
         _managedRuntimePath = string.Empty;
         _managedPort = 0;
+        _managedIngameOverlay = false;
 
         if (proc is null)
             return;

@@ -30,6 +30,7 @@ public partial class LiveHudWindow : Window
     private int _lastPosH = -1;
     private OsuWindowState _lastOsuState = OsuWindowState.NotRunning;
     private string _lastPosition = "BottomRight";
+    private string _lastMonitorMode = "OsuMonitor";
 
     public LiveHudWindow()
     {
@@ -37,7 +38,7 @@ public partial class LiveHudWindow : Window
         SizeChanged += (_, _) =>
         {
             if (IsVisible && _lastOsuState.IsRunning)
-                PositionOverOsuIfChanged(_lastOsuState, _lastPosition);
+                PositionOverOsuIfChanged(_lastOsuState, _lastPosition, _lastMonitorMode);
         };
     }
 
@@ -59,18 +60,34 @@ public partial class LiveHudWindow : Window
     {
         var anySectionVisible = settings.LiveHudShowPp || settings.LiveHudShowHits;
         var gameplayMatches = telemetry.IsPlayingOrResults || settings.LiveHudShowInMenu;
+        var hasSecondaryMonitor = System.Windows.Forms.Screen.AllScreens.Length > 1;
+        var useSecondaryMonitor =
+            string.Equals(settings.LiveHudMonitor, "SecondaryMonitor", StringComparison.OrdinalIgnoreCase) &&
+            hasSecondaryMonitor;
+
+        // When user opted into tosu's own In-Game Overlay for Exclusive Fullscreen on the osu! monitor,
+        // hide our external WPF HUD behind fullscreen to avoid redundant DWM compositing.
+        var delegatedToIngameFullscreen =
+            !useSecondaryMonitor &&
+            telemetry.OsuFullscreen &&
+            settings.TosuIngameOverlayEnabled;
+
+        var windowContextReady = useSecondaryMonitor
+            ? (osuState.IsRunning && !osuState.IsMinimized)
+            : (!overlayOpen &&
+               osuState.IsRunning &&
+               osuState.IsForeground &&
+               !osuState.IsMinimized &&
+               osuState.Width >= 400 &&
+               osuState.Height >= 300);
 
         var shouldShow =
             settings.LiveHudEnabled &&
             anySectionVisible &&
-            !overlayOpen &&
+            !delegatedToIngameFullscreen &&
             telemetry.Connected &&
             gameplayMatches &&
-            osuState.IsRunning &&
-            osuState.IsForeground &&
-            !osuState.IsMinimized &&
-            osuState.Width >= 400 &&
-            osuState.Height >= 300;
+            windowContextReady;
 
         if (!shouldShow)
         {
@@ -259,6 +276,7 @@ public partial class LiveHudWindow : Window
 
         _lastOsuState = osuState;
         _lastPosition = settings.LiveHudPosition;
+        _lastMonitorMode = useSecondaryMonitor ? "SecondaryMonitor" : "OsuMonitor";
 
         if (!IsVisible)
         {
@@ -270,7 +288,7 @@ public partial class LiveHudWindow : Window
             UpdateLayout();
         }
 
-        PositionOverOsuIfChanged(osuState, settings.LiveHudPosition);
+        PositionOverOsuIfChanged(osuState, settings.LiveHudPosition, _lastMonitorMode);
     }
 
     private void EnsureAccentBrushes(int accentHue)
@@ -288,11 +306,34 @@ public partial class LiveHudWindow : Window
         PpProgressFill.Background = _accentBrush;
     }
 
-    private void PositionOverOsuIfChanged(OsuWindowState osuState, string position)
+    private void PositionOverOsuIfChanged(OsuWindowState osuState, string position, string monitorMode)
     {
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero)
             return;
+
+        var targetLeft = osuState.Left;
+        var targetTop = osuState.Top;
+        var targetWidth = osuState.Width;
+        var targetHeight = osuState.Height;
+
+        if (string.Equals(monitorMode, "SecondaryMonitor", StringComparison.OrdinalIgnoreCase))
+        {
+            var screens = System.Windows.Forms.Screen.AllScreens;
+            if (screens.Length > 1)
+            {
+                var centerX = osuState.Width > 0 ? osuState.Left + osuState.Width / 2 : 0;
+                var centerY = osuState.Height > 0 ? osuState.Top + osuState.Height / 2 : 0;
+                var osuScreen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(centerX, centerY));
+                var secondary = screens.FirstOrDefault(s =>
+                    !string.Equals(s.DeviceName, osuScreen.DeviceName, StringComparison.OrdinalIgnoreCase)) ?? screens[0];
+
+                targetLeft = secondary.WorkingArea.Left;
+                targetTop = secondary.WorkingArea.Top;
+                targetWidth = secondary.WorkingArea.Width;
+                targetHeight = secondary.WorkingArea.Height;
+            }
+        }
 
         var dpi = Win32Interop.GetDpiForWindow(hwnd);
         var scale = dpi > 0 ? dpi / 96.0 : 1.0;
@@ -308,20 +349,20 @@ public partial class LiveHudWindow : Window
         switch (position)
         {
             case "TopLeft":
-                x = osuState.Left + marginX;
-                y = osuState.Top + marginY;
+                x = targetLeft + marginX;
+                y = targetTop + marginY;
                 break;
             case "TopRight":
-                x = osuState.Left + osuState.Width - pxW - marginX;
-                y = osuState.Top + marginY;
+                x = targetLeft + targetWidth - pxW - marginX;
+                y = targetTop + marginY;
                 break;
             case "BottomLeft":
-                x = osuState.Left + marginX;
-                y = osuState.Top + osuState.Height - pxH - marginY;
+                x = targetLeft + marginX;
+                y = targetTop + targetHeight - pxH - marginY;
                 break;
             default:
-                x = osuState.Left + osuState.Width - pxW - marginX;
-                y = osuState.Top + osuState.Height - pxH - marginY;
+                x = targetLeft + targetWidth - pxW - marginX;
+                y = targetTop + targetHeight - pxH - marginY;
                 break;
         }
 

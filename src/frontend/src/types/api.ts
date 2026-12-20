@@ -20,10 +20,12 @@ export interface AppSettings {
   liveHudShowHits: boolean;
   liveHudShowInMenu: boolean;
   liveHudPosition: 'TopLeft' | 'TopRight' | 'BottomLeft' | 'BottomRight';
+  liveHudMonitor: 'OsuMonitor' | 'SecondaryMonitor';
   liveHudOpacity: number;
   telemetryEndpoint: string;
   autoManageTosu: boolean;
   tosuExecutablePath: string;
+  tosuIngameOverlayEnabled: boolean;
 }
 
 export interface HostStatus {
@@ -41,6 +43,10 @@ export interface HostStatus {
   tosuRunning?: boolean;
   resolvedTosuPath?: string;
   tosuError?: string;
+  osuExclusiveFullscreen?: boolean;
+  monitorCount?: number;
+  tosuIngameOverlayActive?: boolean;
+  tosuIngameOverlayUrl?: string;
 }
 
 export interface BeatmapCovers {

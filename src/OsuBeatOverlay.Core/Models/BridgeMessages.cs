@@ -41,4 +41,8 @@ public sealed class HostStatusPayload
     public bool TosuRunning { get; set; }
     public string ResolvedTosuPath { get; set; } = string.Empty;
     public string TosuError { get; set; } = string.Empty;
+    public bool OsuExclusiveFullscreen { get; set; }
+    public int MonitorCount { get; set; } = 1;
+    public bool TosuIngameOverlayActive { get; set; }
+    public string TosuIngameOverlayUrl { get; set; } = string.Empty;
 }

@@ -7,6 +7,7 @@ public sealed class LiveGameplayTelemetry
     public int GameState { get; set; } // 2 = Playing, 7 = Results
     public bool IsPlayingOrResults => GameState is 2 or 7;
     public int ModeInt { get; set; } // 0=osu, 1=taiko, 2=catch, 3=mania
+    public bool OsuFullscreen { get; set; } // True when osu! is in Exclusive Fullscreen mode
 
     // Map difficulty & mods context
     public double LiveStars { get; set; }

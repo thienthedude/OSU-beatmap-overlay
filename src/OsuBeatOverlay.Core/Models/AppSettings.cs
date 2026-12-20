@@ -25,10 +25,14 @@ public sealed class AppSettings
     public bool LiveHudShowHits { get; set; } = true;
     public bool LiveHudShowInMenu { get; set; } = false;
     public string LiveHudPosition { get; set; } = "BottomRight"; // TopLeft | TopRight | BottomLeft | BottomRight
+    public string LiveHudMonitor { get; set; } = "OsuMonitor"; // OsuMonitor | SecondaryMonitor
     public double LiveHudOpacity { get; set; } = 0.90;
     public string TelemetryEndpoint { get; set; } = "http://127.0.0.1:24050";
     public bool AutoManageTosu { get; set; } = true;
     public string TosuExecutablePath { get; set; } = string.Empty;
+    // Advanced opt-in: enables tosu's own In-Game Overlay (ENABLE_INGAME_OVERLAY=true) for Exclusive Fullscreen.
+    // Default false to keep 100% zero DLL injection into osu!.exe.
+    public bool TosuIngameOverlayEnabled { get; set; } = false;
 
     public AppSettings Clone() => new()
     {
@@ -53,9 +57,11 @@ public sealed class AppSettings
         LiveHudShowHits = LiveHudShowHits,
         LiveHudShowInMenu = LiveHudShowInMenu,
         LiveHudPosition = LiveHudPosition is "TopLeft" or "TopRight" or "BottomLeft" or "BottomRight" ? LiveHudPosition : "BottomRight",
+        LiveHudMonitor = LiveHudMonitor == "SecondaryMonitor" ? "SecondaryMonitor" : "OsuMonitor",
         LiveHudOpacity = Math.Clamp(LiveHudOpacity, 0.35, 1.0),
         TelemetryEndpoint = string.IsNullOrWhiteSpace(TelemetryEndpoint) ? "http://127.0.0.1:24050" : TelemetryEndpoint.Trim().TrimEnd('/'),
         AutoManageTosu = AutoManageTosu,
         TosuExecutablePath = TosuExecutablePath?.Trim() ?? string.Empty,
+        TosuIngameOverlayEnabled = TosuIngameOverlayEnabled,
     };
 }

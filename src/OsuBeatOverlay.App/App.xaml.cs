@@ -34,6 +34,7 @@ public partial class App : System.Windows.Application
     private ClipboardToastWindow _clipboardToast = null!;
     private LiveHudWindow _liveHudWindow = null!;
     private BridgeController _bridge = null!;
+    private bool? _lastReportedOsuFullscreen;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -159,7 +160,15 @@ public partial class App : System.Windows.Application
             _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
         };
 
-        _telemetry.TelemetryUpdated += _ => Dispatcher.BeginInvoke(RefreshLiveHud);
+        _telemetry.TelemetryUpdated += data => Dispatcher.BeginInvoke(() =>
+        {
+            RefreshLiveHud();
+            if (_lastReportedOsuFullscreen != data.OsuFullscreen)
+            {
+                _lastReportedOsuFullscreen = data.OsuFullscreen;
+                _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
+            }
+        });
         _telemetry.ConnectionStateChanged += (_, _) =>
             Dispatcher.BeginInvoke(() =>
             {
@@ -216,7 +225,13 @@ public partial class App : System.Windows.Application
         _hotkeyManager.TryRegister(s.Hotkey);
         _library.Configure(s.OsuDirectory);
         _clipboardWatcher.Enabled = !string.Equals(s.ClipboardMode, "Off", StringComparison.OrdinalIgnoreCase);
-        _tosuManager.ApplySettings(s.LiveHudEnabled, s.AutoManageTosu, s.TosuExecutablePath, s.TelemetryEndpoint);
+        _tosuManager.ApplySettings(
+            s.LiveHudEnabled,
+            s.AutoManageTosu,
+            s.TosuExecutablePath,
+            s.TelemetryEndpoint,
+            s.TosuIngameOverlayEnabled,
+            s);
         _telemetry.Configure(s.LiveHudEnabled, s.TelemetryEndpoint);
         _trayManager.UpdateLanguage(s.Language, s.Hotkey);
         RefreshFloatingHandle();

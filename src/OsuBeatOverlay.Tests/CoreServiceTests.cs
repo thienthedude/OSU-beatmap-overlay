@@ -684,11 +684,53 @@ public sealed class CoreServiceTests
             Assert.Equal(Path.Combine(stagingDir, "tosu.exe"), stagedPath);
             Assert.True(File.Exists(stagedPath));
             Assert.Equal("stub", File.ReadAllText(stagedPath));
+
+            // Opt-in Exclusive Fullscreen mode enables tosu's In-Game Overlay and exports static HUD widget
+            TosuProcessManager.EnsureSilentSafeTosuEnv(stagedPath, "http://127.0.0.1:24055", enableIngameOverlay: true);
+            var optInEnv = File.ReadAllText(Path.Combine(stagingDir, "tosu.env"));
+            Assert.Contains("ENABLE_INGAME_OVERLAY=true", optInEnv);
+            Assert.Contains("OPEN_DASHBOARD_ON_STARTUP=false", optInEnv);
+
+            var hudDir = TosuIngameHudExporter.EnsureIngameHudAssets(stagedPath, new AppSettings
+            {
+                AccentHue = 193,
+                LiveHudShowInMenu = true,
+                LiveHudOpacity = 0.85,
+            });
+            Assert.True(File.Exists(Path.Combine(hudDir, "metadata.txt")));
+            Assert.True(File.Exists(Path.Combine(hudDir, "index.html")));
+            var hudCfg = File.ReadAllText(Path.Combine(hudDir, "hud-config.json"));
+            Assert.Contains("\"accentHue\": 193", hudCfg);
+            Assert.Contains("\"showInMenu\": true", hudCfg);
         }
         finally
         {
             Directory.Delete(tempRoot, recursive: true);
         }
+    }
+
+    [Fact]
+    public void LiveTelemetryService_DetectsExclusiveFullscreenFlag()
+    {
+        const string fsJson = """
+        {
+          "state": { "number": 2, "name": "play" },
+          "settings": {
+            "mode": { "number": 3, "name": "mania" },
+            "resolution": { "fullscreen": true, "width": 1920, "height": 1080 }
+          },
+          "play": {
+            "mode": { "number": 3, "name": "mania" },
+            "accuracy": 99.1,
+            "hits": { "geki": 100, "300": 20, "katu": 2, "100": 0, "50": 0, "0": 0 },
+            "pp": { "current": 210.5, "fc": 210.5 }
+          }
+        }
+        """;
+
+        var parsed = LiveTelemetryService.ParseTelemetryJson(fsJson, "tosu v2");
+        Assert.NotNull(parsed);
+        Assert.True(parsed!.OsuFullscreen);
     }
 
     [Fact]

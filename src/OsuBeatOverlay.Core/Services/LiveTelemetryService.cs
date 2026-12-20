@@ -238,6 +238,15 @@ public sealed class LiveTelemetryService : IDisposable
 
         var modeInt = ResolveTosuV2Mode(root, playEl, activeScoreEl, stateNum, hasResults);
 
+        var osuFullscreen = false;
+        if (root.TryGetProperty("settings", out var sEl) && sEl.ValueKind == JsonValueKind.Object &&
+            sEl.TryGetProperty("resolution", out var resEl) && resEl.ValueKind == JsonValueKind.Object &&
+            resEl.TryGetProperty("fullscreen", out var fsEl) &&
+            (fsEl.ValueKind == JsonValueKind.True || fsEl.ValueKind == JsonValueKind.False))
+        {
+            osuFullscreen = fsEl.GetBoolean();
+        }
+
         double currentPp = 0, fcPp = 0, ssPp = 0, pp99 = 0, pp98 = 0, pp95 = 0;
         if (activeScoreEl.TryGetProperty("pp", out var ppEl) && ppEl.ValueKind == JsonValueKind.Object)
         {
@@ -325,6 +334,7 @@ public sealed class LiveTelemetryService : IDisposable
             SourceName = sourceName,
             GameState = stateNum,
             ModeInt = modeInt,
+            OsuFullscreen = osuFullscreen,
             LiveStars = Math.Round(liveStars > 0 ? liveStars : totalStars, 2),
             TotalStars = Math.Round(totalStars > 0 ? totalStars : liveStars, 2),
             ActiveMods = activeMods,
@@ -476,6 +486,7 @@ public sealed class LiveTelemetryService : IDisposable
             SourceName = sourceName,
             GameState = stateNum,
             ModeInt = modeInt,
+            OsuFullscreen = false,
             LiveStars = Math.Round(liveStars > 0 ? liveStars : totalStars, 2),
             TotalStars = Math.Round(totalStars > 0 ? totalStars : liveStars, 2),
             ActiveMods = activeMods,

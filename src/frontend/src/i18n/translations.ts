@@ -163,6 +163,26 @@ export const TRANSLATIONS = {
     hudTosuBrowse: 'Chọn tosu.exe...',
     hudTosuRestart: 'Khởi động lại tosu',
     hudManagedBadge: 'Đang chạy ngầm cùng Overlay',
+    hudMonitorLabel: 'Màn hình hiển thị Live PP HUD (Zero-Touch)',
+    hudMonitorOsu: 'Trên cửa sổ osu!',
+    hudMonitorSecondary: 'Màn hình phụ (An toàn cho Fullscreen)',
+    hudMonitorDetected: 'Phát hiện',
+    hudMonitorUnit: 'màn hình',
+    hudMonitorNeedTwo: 'Cần 2 màn hình để đẩy sang màn phụ',
+    hudFullscreenWarningTitle: 'Phát hiện osu! đang chạy Exclusive Fullscreen',
+    hudFullscreenWarningBody:
+      'Windows không cho cửa sổ ngoài vẽ đè lên Exclusive Fullscreen. Bạn có thể: (1) chuyển osu! sang Borderless (vẫn toàn màn hình 100%), (2) đặt HUD ra Màn hình phụ nếu có 2 màn, hoặc (3) bật công tắc nâng cao tosu In-Game Overlay bên dưới.',
+    hudFullscreenSecondaryOk:
+      'osu! đang ở Exclusive Fullscreen — Live PP HUD đang hiển thị an toàn ở Màn hình phụ (100% Zero-Touch, không inject DLL).',
+    hudFullscreenIngameOk:
+      'osu! đang ở Exclusive Fullscreen — đã bật chế độ tosu In-Game Overlay. Trong game bấm Ctrl + Shift + Space → chuột phải → chọn "OsuBeatOverlay Live PP HUD".',
+    hudIngameToggleLabel: 'Nâng cao: Bật tosu In-Game Overlay cho Exclusive Fullscreen',
+    hudIngameToggleWarn:
+      'Cảnh báo Anti-Cheat: Bật mục này sẽ đặt ENABLE_INGAME_OVERLAY=true để tosu inject DLL vẽ HUD trực tiếp vào osu!.exe (không còn thuần Zero-Touch). Mặc định TẮT để an toàn tuyệt đối.',
+    hudIngameGuideStep1: '1. Nếu osu! đang mở sẵn, hãy khởi động lại osu! sau khi lưu.',
+    hudIngameGuideStep2: '2. Vào osu! và nhấn Ctrl + Shift + Space → chuột phải → thêm "OsuBeatOverlay Live PP HUD" rồi kéo đặt vị trí tùy ý.',
+    hudOpenTosuDashboard: 'Mở Tosu Dashboard',
+    hudPreviewIngameHud: 'Xem thử Widget HUD',
   },
   en: {
     appName: 'OsuBeatOverlay',
@@ -326,6 +346,26 @@ export const TRANSLATIONS = {
     hudTosuBrowse: 'Browse tosu.exe...',
     hudTosuRestart: 'Restart tosu',
     hudManagedBadge: 'Auto-managed background',
+    hudMonitorLabel: 'Live PP HUD Target Monitor (Zero-Touch)',
+    hudMonitorOsu: 'Over osu! window',
+    hudMonitorSecondary: 'Secondary Monitor (Fullscreen-safe)',
+    hudMonitorDetected: 'Detected',
+    hudMonitorUnit: 'monitors',
+    hudMonitorNeedTwo: 'Requires 2+ monitors for secondary screen placement',
+    hudFullscreenWarningTitle: 'osu! is running in Exclusive Fullscreen',
+    hudFullscreenWarningBody:
+      'Windows prevents external overlays from drawing over Exclusive Fullscreen. You can: (1) switch osu! to Borderless (100% fullscreen visuals), (2) pin HUD to a Secondary Monitor, or (3) enable the advanced tosu In-Game Overlay toggle below.',
+    hudFullscreenSecondaryOk:
+      'osu! is in Exclusive Fullscreen — Live PP HUD is safely pinned to your Secondary Monitor (100% Zero-Touch, zero DLL injection).',
+    hudFullscreenIngameOk:
+      'osu! is in Exclusive Fullscreen — tosu In-Game Overlay is enabled. Press Ctrl + Shift + Space in osu! → right-click → add "OsuBeatOverlay Live PP HUD".',
+    hudIngameToggleLabel: 'Advanced: Enable tosu In-Game Overlay for Exclusive Fullscreen',
+    hudIngameToggleWarn:
+      'Anti-Cheat Notice: Enabling this sets ENABLE_INGAME_OVERLAY=true so tosu injects a DLL into osu!.exe to draw inside Exclusive Fullscreen (no longer pure Zero-Touch). Off by default.',
+    hudIngameGuideStep1: '1. Restart osu! if it was already running before enabling this toggle.',
+    hudIngameGuideStep2: '2. Inside osu!, press Ctrl + Shift + Space → right-click → select "OsuBeatOverlay Live PP HUD" and place it anywhere.',
+    hudOpenTosuDashboard: 'Open Tosu Dashboard',
+    hudPreviewIngameHud: 'Preview HUD Widget',
   },
 } as const;
 

@@ -1,15 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Download,
   ExternalLink,
   FolderOpen,
   Keyboard,
+  Monitor,
   Palette,
   RefreshCw,
   RotateCcw,
   Save,
   Settings2,
+  ShieldAlert,
   X,
 } from 'lucide-react';
 import type { AppSettings, HostStatus } from '../types/api';
@@ -501,6 +504,75 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       label={t.hudShowInMenuLabel}
                     />
 
+                    {/* Exclusive Fullscreen status advisory banner */}
+                    {status.osuExclusiveFullscreen && (
+                      <div
+                        className={`rounded-xl border p-3 flex items-start gap-2.5 text-[11px] leading-relaxed ${
+                          draft.liveHudMonitor === 'SecondaryMonitor' && (status.monitorCount ?? 1) > 1
+                            ? 'bg-emerald-500/12 border-emerald-400/35 text-emerald-200'
+                            : draft.tosuIngameOverlayEnabled
+                              ? 'bg-sky-500/12 border-sky-400/35 text-sky-200'
+                              : 'bg-amber-500/12 border-amber-400/40 text-amber-200'
+                        }`}
+                      >
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <div className="space-y-0.5">
+                          <div className="font-extrabold">{t.hudFullscreenWarningTitle}</div>
+                          <div className="opacity-90">
+                            {draft.liveHudMonitor === 'SecondaryMonitor' && (status.monitorCount ?? 1) > 1
+                              ? t.hudFullscreenSecondaryOk
+                              : draft.tosuIngameOverlayEnabled
+                                ? t.hudFullscreenIngameOk
+                                : t.hudFullscreenWarningBody}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Zero-Touch Target Monitor Picker (supports 2nd Monitor while osu! runs Exclusive Fullscreen) */}
+                    <div className="rounded-xl bg-osu-bg/65 border border-white/10 p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="font-bold text-white/90 inline-flex items-center gap-1.5">
+                          <Monitor className="w-3.5 h-3.5 text-osu-accent" />
+                          <span>{t.hudMonitorLabel}</span>
+                        </label>
+                        <span className="text-[10.5px] font-bold text-white/55">
+                          {t.hudMonitorDetected}: {status.monitorCount ?? 1} {t.hudMonitorUnit}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {(
+                          [
+                            { id: 'OsuMonitor', label: t.hudMonitorOsu, disabled: false },
+                            {
+                              id: 'SecondaryMonitor',
+                              label: t.hudMonitorSecondary,
+                              disabled: (status.monitorCount ?? 1) < 2,
+                            },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={opt.disabled}
+                            onClick={() => setDraft((p) => ({ ...p, liveHudMonitor: opt.id }))}
+                            className={`px-3 py-2 rounded-lg text-[11px] font-bold border transition-all text-left ${
+                              draft.liveHudMonitor === opt.id
+                                ? 'bg-osu-accentDim text-osu-accent border-osu-accent/60'
+                                : opt.disabled
+                                  ? 'bg-osu-bg/35 text-white/30 border-white/5 cursor-not-allowed'
+                                  : 'bg-osu-surface/80 text-white/75 border-white/10 hover:text-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      {(status.monitorCount ?? 1) < 2 && (
+                        <div className="text-[10.5px] text-white/45">{t.hudMonitorNeedTwo}</div>
+                      )}
+                    </div>
+
                     {/* Visual 16:9 4-Corner HUD Position Picker */}
                     <div className="rounded-xl bg-osu-bg/65 border border-white/10 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
                       <div className="space-y-1.5">
@@ -560,6 +632,71 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           />
                         </div>
                       </div>
+                    </div>
+
+                    {/* Advanced Opt-In: tosu In-Game Overlay for Exclusive Fullscreen (Off by default) */}
+                    <div className="rounded-xl bg-amber-500/[0.07] border border-amber-400/30 p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-2 min-w-0">
+                          <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <div className="font-bold text-amber-100">{t.hudIngameToggleLabel}</div>
+                            <div className="text-[10.5px] text-amber-200/80 mt-0.5 leading-relaxed">
+                              {t.hudIngameToggleWarn}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={draft.tosuIngameOverlayEnabled}
+                          onClick={() =>
+                            setDraft((p) => ({ ...p, tosuIngameOverlayEnabled: !p.tosuIngameOverlayEnabled }))
+                          }
+                          className={`relative w-10 h-5 rounded-full transition-colors shrink-0 border mt-0.5 ${
+                            draft.tosuIngameOverlayEnabled
+                              ? 'bg-amber-400 border-amber-300'
+                              : 'bg-osu-bgDeep border-white/20'
+                          }`}
+                        >
+                          <span
+                            className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow transition-transform ${
+                              draft.tosuIngameOverlayEnabled ? 'translate-x-5' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      {draft.tosuIngameOverlayEnabled && (
+                        <div className="rounded-lg bg-black/30 border border-white/10 p-2.5 space-y-2 text-[11px] text-white/85">
+                          <div className="space-y-1 text-white/80 leading-relaxed">
+                            <div>{t.hudIngameGuideStep1}</div>
+                            <div>{t.hudIngameGuideStep2}</div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                hostBridge.openExternalUrl(draft.telemetryEndpoint || 'http://127.0.0.1:24050')
+                              }
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-osu-surface hover:bg-osu-cardHover text-white font-bold border border-white/15"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>{t.hudOpenTosuDashboard}</span>
+                            </button>
+                            {status.tosuIngameOverlayUrl && (
+                              <button
+                                type="button"
+                                onClick={() => hostBridge.openExternalUrl(status.tosuIngameOverlayUrl!)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-osu-accentDim hover:bg-osu-accent/30 text-osu-accent font-bold border border-osu-accent/40"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                <span>{t.hudPreviewIngameHud}</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}

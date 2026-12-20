@@ -42,7 +42,7 @@ if (-not $SkipBuild) {
 # Clean unnecessary XML docs / PDB symbols from staging outputs
 foreach ($dir in @($selfDir, $lightDir)) {
     if (Test-Path $dir) {
-        Get-ChildItem -Path $dir -Include '*.xml','*.pdb' -File -ErrorAction SilentlyContinue | Remove-Item -Force
+        Get-ChildItem -Path (Join-Path $dir '*') -Include '*.xml','*.pdb' -File -ErrorAction SilentlyContinue | Remove-Item -Force
     }
 }
 
@@ -56,9 +56,12 @@ OsuBeatOverlay v$Version — Hướng dẫn nhanh / Quick Start
 [Tiếng Việt]
 1. Giải nén toàn bộ thư mục này ra bất kỳ đâu (khuyến nghị ngoài thư mục tạm).
 2. Mở file OsuBeatOverlay.exe (ứng dụng sẽ chạy ngầm dưới System Tray).
-3. Mở osu! (stable) ở chế độ Borderless hoặc Windowed.
+3. Mở osu! (stable) ở chế độ Borderless hoặc Windowed (khuyên dùng, 100% Zero-Touch).
 4. Bấm phím tắt Alt + D (hoặc nút nổi bên cạnh màn hình ở Song Select) để mở Overlay tải map, xem Profile và Cài đặt.
-5. Live PP HUD:
+5. Hỗ trợ Exclusive Fullscreen:
+   - Overlay tải map (Alt + D): Tự động thu nhỏ/trả lại Fullscreen khi mở và đóng.
+   - Live PP HUD: Có thể chọn đẩy sang Màn hình phụ (Zero-Touch, không inject DLL) hoặc bật công tắc nâng cao "tosu In-Game Overlay" trong Cài đặt -> Live PP HUD (bấm Ctrl + Shift + Space trong game để thêm "OsuBeatOverlay Live PP HUD").
+6. Live PP HUD & tosu:
    - Nếu dùng bản All-in-One: tosu.exe đã được đóng gói sẵn trong tools\tosu\tosu.exe và tự chạy ẩn cùng app (tự tắt khi đóng app).
    - Nếu dùng bản không kèm tosu: tải tosu.exe từ https://github.com/tosuapp/tosu/releases và đặt vào tools\tosu\tosu.exe hoặc chọn trong Cài đặt -> Live PP HUD.
 

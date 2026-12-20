@@ -223,6 +223,20 @@ public partial class OverlayWindow : Window
                 WebView.Focus();
             }
         }, System.Windows.Threading.DispatcherPriority.Input);
+
+        // Extra settle pass after Windows completes Exclusive Fullscreen display-mode switch
+        _ = Task.Delay(220).ContinueWith(_ =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (IsOverlayVisible && _osuMinimizedOnFullscreenSwitch)
+                {
+                    Win32Interop.ForceForegroundWindow(hwnd);
+                    Activate();
+                    WebView.Focus();
+                }
+            }, System.Windows.Threading.DispatcherPriority.Input);
+        });
     }
 
     public async Task ShowStandaloneAsync()

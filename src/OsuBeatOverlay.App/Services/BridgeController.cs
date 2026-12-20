@@ -157,6 +157,12 @@ public sealed class BridgeController
             TosuRunning = _tosuManager.IsAnyTosuRunning(),
             ResolvedTosuPath = _tosuManager.ResolvedTosuPath,
             TosuError = _tosuManager.LastError,
+            OsuExclusiveFullscreen = _telemetry.IsConnected
+                ? _telemetry.Latest.OsuFullscreen
+                : _library.DetectOsuFullscreenFromCfg(),
+            MonitorCount = Screen.AllScreens.Length,
+            TosuIngameOverlayActive = _tosuManager.IsIngameOverlayActive,
+            TosuIngameOverlayUrl = _tosuManager.GetIngameHudUrl(_settings.Current.TelemetryEndpoint),
         };
     }
 
@@ -408,7 +414,7 @@ public sealed class BridgeController
     private object HandleRestartTosu()
     {
         var s = _settings.Current;
-        _tosuManager.Restart(s.TosuExecutablePath, s.TelemetryEndpoint);
+        _tosuManager.Restart(s.TosuExecutablePath, s.TelemetryEndpoint, s.TosuIngameOverlayEnabled, s);
         _telemetry.ForceReconnect();
         return new { status = BuildStatusPayload() };
     }

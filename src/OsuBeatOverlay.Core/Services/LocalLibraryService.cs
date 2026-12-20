@@ -15,6 +15,9 @@ public sealed partial class LocalLibraryService : IDisposable
     [GeneratedRegex(@"^\s*Username\s*=\s*(.+?)\s*$", RegexOptions.IgnoreCase)]
     private static partial Regex UsernameConfigRegex();
 
+    [GeneratedRegex(@"^\s*Fullscreen\s*=\s*(1|true)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex FullscreenConfigRegex();
+
     private readonly ConcurrentDictionary<long, byte> _ownedSetIds = new();
     private readonly object _watcherLock = new();
     private FileSystemWatcher? _watcher;
@@ -365,6 +368,35 @@ public sealed partial class LocalLibraryService : IDisposable
             _rescanDebounceTimer ??= new Timer(_ => RescanNow(), null, Timeout.Infinite, Timeout.Infinite);
             _rescanDebounceTimer.Change(600, Timeout.Infinite);
         }
+    }
+
+    public bool DetectOsuFullscreenFromCfg()
+    {
+        var osuDir = !string.IsNullOrWhiteSpace(_resolvedOsuDir) ? _resolvedOsuDir : ResolveOsuDirectory();
+        if (string.IsNullOrWhiteSpace(osuDir) || !Directory.Exists(osuDir))
+            return false;
+
+        try
+        {
+            var userCfg = Directory.EnumerateFiles(osuDir, "osu!.*.cfg")
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .FirstOrDefault();
+
+            if (userCfg is null)
+                return false;
+
+            foreach (var line in File.ReadLines(userCfg))
+            {
+                if (FullscreenConfigRegex().IsMatch(line))
+                    return true;
+            }
+        }
+        catch
+        {
+            // Ignore read failures
+        }
+
+        return false;
     }
 
     public void Dispose()
