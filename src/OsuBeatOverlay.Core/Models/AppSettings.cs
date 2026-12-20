@@ -1,0 +1,61 @@
+namespace OsuBeatOverlay.Core.Models;
+
+public sealed class AppSettings
+{
+    public string Language { get; set; } = "vi";
+    public int AccentHue { get; set; } = 333; // Iconic osu! pink
+    public string Hotkey { get; set; } = "Alt+D";
+    public bool ShowFloatingHandle { get; set; } = true;
+    public string FloatingHandleSide { get; set; } = "right"; // "right" | "left"
+    public string ImportMode { get; set; } = "InstantSmart"; // "InstantSmart" | "SilentSongs"
+    public bool DefaultNoVideo { get; set; } = true;
+    public string PreferredMirror { get; set; } = "auto"; // "auto" | "osudirect" | "sayobot" | "beatconnect" | "nerinyan" | "catboy"
+    public int MaxConcurrentDownloads { get; set; } = 3;
+    public string ClipboardMode { get; set; } = "Toast"; // "Toast" | "AutoDownload" | "Off"
+    public string OsuDirectory { get; set; } = string.Empty;
+    public bool StartWithWindows { get; set; } = false;
+    public double AudioVolume { get; set; } = 0.45;
+    public bool ShowNsfwByDefault { get; set; } = false;
+    public string OsuUsername { get; set; } = string.Empty;
+    public string ProfileMode { get; set; } = "auto"; // "auto" | "osu" | "taiko" | "fruits" | "mania"
+
+    // Live in-game PP & Hit Counter HUD (via tosu / gosumemory WebSocket)
+    public bool LiveHudEnabled { get; set; } = true;
+    public bool LiveHudShowPp { get; set; } = true;
+    public bool LiveHudShowHits { get; set; } = true;
+    public bool LiveHudShowInMenu { get; set; } = false;
+    public string LiveHudPosition { get; set; } = "BottomRight"; // TopLeft | TopRight | BottomLeft | BottomRight
+    public double LiveHudOpacity { get; set; } = 0.90;
+    public string TelemetryEndpoint { get; set; } = "http://127.0.0.1:24050";
+    public bool AutoManageTosu { get; set; } = true;
+    public string TosuExecutablePath { get; set; } = string.Empty;
+
+    public AppSettings Clone() => new()
+    {
+        Language = Language,
+        AccentHue = Math.Clamp(AccentHue, 0, 360),
+        Hotkey = string.IsNullOrWhiteSpace(Hotkey) ? "Alt+D" : Hotkey.Trim(),
+        ShowFloatingHandle = ShowFloatingHandle,
+        FloatingHandleSide = FloatingHandleSide == "left" ? "left" : "right",
+        ImportMode = ImportMode == "SilentSongs" ? "SilentSongs" : "InstantSmart",
+        DefaultNoVideo = DefaultNoVideo,
+        PreferredMirror = PreferredMirror,
+        MaxConcurrentDownloads = Math.Clamp(MaxConcurrentDownloads, 1, 5),
+        ClipboardMode = ClipboardMode is "AutoDownload" or "Off" ? ClipboardMode : "Toast",
+        OsuDirectory = OsuDirectory?.Trim() ?? string.Empty,
+        StartWithWindows = StartWithWindows,
+        AudioVolume = Math.Clamp(AudioVolume, 0.0, 1.0),
+        ShowNsfwByDefault = ShowNsfwByDefault,
+        OsuUsername = OsuUsername?.Trim() ?? string.Empty,
+        ProfileMode = ProfileMode is "osu" or "taiko" or "fruits" or "mania" ? ProfileMode : "auto",
+        LiveHudEnabled = LiveHudEnabled,
+        LiveHudShowPp = LiveHudShowPp,
+        LiveHudShowHits = LiveHudShowHits,
+        LiveHudShowInMenu = LiveHudShowInMenu,
+        LiveHudPosition = LiveHudPosition is "TopLeft" or "TopRight" or "BottomLeft" or "BottomRight" ? LiveHudPosition : "BottomRight",
+        LiveHudOpacity = Math.Clamp(LiveHudOpacity, 0.35, 1.0),
+        TelemetryEndpoint = string.IsNullOrWhiteSpace(TelemetryEndpoint) ? "http://127.0.0.1:24050" : TelemetryEndpoint.Trim().TrimEnd('/'),
+        AutoManageTosu = AutoManageTosu,
+        TosuExecutablePath = TosuExecutablePath?.Trim() ?? string.Empty,
+    };
+}

@@ -1,0 +1,203 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --osu-hue: 333;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+::selection {
+  background: hsla(var(--osu-hue), 85%, 64%, 0.34);
+  color: #ffffff;
+}
+
+/* Remove clunky browser spin buttons on compact numeric filter inputs */
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+}
+
+/* Floating pill osu! scrollbar */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: hsla(var(--osu-hue), 24%, 40%, 0.65);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: hsla(var(--osu-hue), 80%, 64%, 0.88);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* Hue rainbow slider */
+.hue-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    hsl(0, 85%, 62%),
+    hsl(60, 85%, 62%),
+    hsl(120, 85%, 62%),
+    hsl(180, 85%, 62%),
+    hsl(240, 85%, 62%),
+    hsl(300, 85%, 62%),
+    hsl(360, 85%, 62%)
+  );
+  outline: none;
+}
+
+.hue-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 3px solid hsl(var(--osu-hue), 85%, 64%);
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+/* osu!lazer OutQuint entrance & atmospheric animations */
+@keyframes osuOverlayIn {
+  from {
+    opacity: 0;
+    transform: scale(0.978) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes osuBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes osuTriangleDrift {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 0 -160px;
+  }
+}
+
+@keyframes osuShimmer {
+  0% {
+    background-position: -220% 0;
+  }
+  100% {
+    background-position: 220% 0;
+  }
+}
+
+@keyframes eqBounce {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes pulseGlow {
+  0%, 100% {
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-osu-in {
+  animation: osuOverlayIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-backdrop-in {
+  animation: osuBackdropIn 180ms ease-out both;
+}
+
+.animate-pulse-glow {
+  animation: pulseGlow 1.8s ease-in-out infinite;
+}
+
+.osu-triangles-bg {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpolygon points='28,18 46,50 10,50' fill='white' fill-opacity='0.045'/%3E%3Cpolygon points='112,12 138,58 86,58' fill='white' fill-opacity='0.032'/%3E%3Cpolygon points='72,78 96,120 48,120' fill='white' fill-opacity='0.04'/%3E%3Cpolygon points='140,104 156,132 124,132' fill='white' fill-opacity='0.035'/%3E%3Cpolygon points='22,118 36,142 8,142' fill='white' fill-opacity='0.028'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+  animation: osuTriangleDrift 28s linear infinite;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.45) 38%, rgba(0, 0, 0, 0) 68%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.45) 38%, rgba(0, 0, 0, 0) 68%);
+}
+
+.osu-shimmer {
+  background: linear-gradient(
+    110deg,
+    hsla(var(--osu-hue), 17%, 17%, 0.72) 25%,
+    hsla(var(--osu-hue), 24%, 25%, 0.85) 45%,
+    hsla(var(--osu-hue), 17%, 17%, 0.72) 65%
+  );
+  background-size: 220% 100%;
+  animation: osuShimmer 1.5s ease-in-out infinite;
+}
+
+.eq-bar {
+  transform-origin: bottom center;
+  animation: eqBounce 0.62s ease-in-out infinite;
+}
+
+.eq-bar-paused {
+  animation-play-state: paused;
+  transform: scaleY(0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .osu-triangles-bg,
+  .osu-shimmer,
+  .animate-osu-in,
+  .eq-bar {
+    animation: none !important;
+  }
+}

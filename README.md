@@ -1,0 +1,47 @@
+# OsuBeatOverlay
+
+Overlay tải beatmap, xem Profile/Recent Plays và hiển thị **Live PP & Hit Counter HUD** an toàn cho **osu! (stable)**, lấy cảm hứng từ giao diện `osu.ppy.sh/beatmapsets` & `osu!lazer`. Chạy ngầm 1 lần dưới System Tray và tự động gắn vào cửa sổ `osu!.exe`.
+
+## Kiến trúc Anti-Cheat Safe (Zero-Touch)
+- **Không inject DLL**, không hook DirectX/OpenGL vào `osu!.exe`.
+- **Không `OpenProcess`**, không `ReadProcessMemory` / `WriteProcessMemory`, không `AttachThreadInput`, không giả lập phím/chuột (`SendInput`).
+- Chỉ dùng Win32 Window API tiêu chuẩn (`SetWinEventHook(WINEVENT_OUTOFCONTEXT)`, `GetWindowRect`, `GetWindowText`, `RegisterHotKey`), đọc file bị động (`Songs/`, `osu!.<user>.cfg`, `scores.db`, `osu!.db`) và mở `.osz` tiêu chuẩn.
+- Khi tích hợp `tosu` local cho Live PP HUD, app tự động ép `ENABLE_INGAME_OVERLAY=false` và `OPEN_DASHBOARD_ON_STARTUP=false` trong `tosu.env`.
+
+## Tính năng chính
+- **Tự gắn vào `osu! (stable)` & hỗ trợ cả Exclusive Fullscreen:** Bám khít tọa độ/kích thước cửa sổ osu! ở chế độ Borderless/Windowed bằng DWM Glass (`AllowsTransparency="False"` + `WindowChrome` giúp WebView2 tương tác 100% mượt mà), đồng thời tự chuyển đổi/khôi phục khi bấm phím tắt ở Exclusive Fullscreen.
+- **Phím tắt toàn cục + Nút nổi thông minh:** Mặc định `Alt + D` (tùy chỉnh trong Cài đặt), kèm nút nổi nhỏ ở mép màn hình chỉ hiện khi ở menu và **tự động ẩn khi vào gameplay**.
+- **Chế độ độc lập (Standalone):** Duyệt, nghe thử và tải trước map vào `Songs/` ngay cả khi chưa bật osu!.
+- **Multi-Mirror API không cần đăng nhập:** Tự động chuyển đổi dự phòng giữa `osu.direct`, `Sayobot`, `BeatConnect`, `Nerinyan`, `Catboy (Mino)` và kiểm tra magic bytes ZIP (`.osz`) để tránh file lỗi/HTML.
+- **Bộ lọc đầy đủ như `osu.ppy.sh/beatmapsets`:** Mode, Status, Sort, Star Rating, BPM, AR/CS/OD/HP, Length, Genre, Language, NSFW, ẩn map đã có.
+- **Hiển thị Star Rating & Ước tính Tổng PP (4 chế độ):** Tính Star Rating và ước tính tổng PP (`SS` / `99%` / `98%` / `95%`) cho cả 4 chế độ `osu!`, `taiko`, `catch`, `mania` kèm giả lập mod (`NM/HD/HR/DT/EZ/HT`) ngay trên thẻ bài hát và cửa sổ chi tiết.
+- **Profile & Beatmap vừa chơi:** Tự động nhận tên người chơi từ `osu!.<user>.cfg`, xem hồ sơ công khai `osu.ppy.sh` (không cần OAuth), biểu đồ Rank 90 ngày, lịch sử chơi 24h gần nhất, đọc điểm local từ `scores.db` + `osu!.db` (hỗ trợ định dạng `20250107+`) và theo dõi bài chơi trực tiếp trong phiên.
+- **Live PP & Hit Counter HUD (tích hợp `tosu` local chạy ngầm):**
+  - Cửa sổ WPF xuyên chuột (`WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), hiển thị realtime **Star Rating**, **4K/7K**, **Mods**, **Live PP / Tổng SS PP**, **FC PP**, **Accuracy / UR** và bộ đếm hit theo chế độ (bao gồm `MAX / 300 / 200 / 100 / 50 / MISS` + `Ratio` cho `osu!mania`).
+  - Tự động chạy ẩn `tosu.exe` local cùng overlay (tự stage ra `%LOCALAPPDATA%\OsuBeatOverlay\tosu` nếu thư mục app nằm trong `OneDrive`/`Temp`) và tự tắt khi đóng app.
+- **Nghe thử nhạc nền, đồng bộ `Songs/` realtime, nạp `.osz` thông minh (chờ chơi xong map), tự bắt link Clipboard (Multiplayer), song ngữ VI / EN & chỉnh Accent Hue.**
+
+## Lưu ý khi sử dụng
+- Để hiển thị **Live PP HUD** đè lên trong lúc chơi, hãy đặt hiển thị của `osu!` sang **Borderless** hoặc **Windowed**.
+- Để dùng Live PP HUD tự chạy ngầm, đặt `tosu.exe` (từ [tosu releases](https://github.com/tosuapp/tosu/releases)) vào `tools/tosu/tosu.exe` trước khi chạy `publish.ps1` hoặc chọn trực tiếp đường dẫn `tosu.exe` trong **Cài đặt → Live PP HUD**.
+
+## Cách build & chạy
+### 1. Chạy phát triển (Dev Mode với hot-reload)
+```powershell
+.\scripts\dev.ps1
+```
+
+### 2. Build & đóng gói bản chạy `.exe`
+- Bản nhẹ (dùng `.NET 8 Desktop Runtime`, xuất ra `publish/lightweight/OsuBeatOverlay.exe`):
+```powershell
+.\scripts\publish.ps1
+```
+- Bản độc lập (không cần cài sẵn .NET, xuất ra `publish/self-contained/OsuBeatOverlay.exe`):
+```powershell
+.\scripts\publish.ps1 -SelfContained
+```
+
+### 3. Chạy kiểm thử tự động
+```powershell
+dotnet test src/OsuBeatOverlay.Tests/OsuBeatOverlay.Tests.csproj
+```

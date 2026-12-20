@@ -1,0 +1,22 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+publish/
+
+# Node / Frontend
+node_modules/
+src/frontend/dist/
+src/OsuBeatOverlay.App/wwwroot/
+*.tsbuildinfo
+npm-debug.log*
+
+# Local bundled binaries (tosu)
+tools/tosu/
+
+# OS
+Thumbs.db
+.DS_Store
