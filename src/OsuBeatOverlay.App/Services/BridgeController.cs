@@ -40,7 +40,7 @@ public sealed class BridgeController
     private readonly Action<bool> _setHudDragUnlockAction;
     private readonly Action _toggleHudQuickVisibilityAction;
     private readonly Action<AppSettings> _applyHostSettingsAction;
-    private readonly Action<string> _postJsonToWebView;
+    private readonly Action<string, bool> _postJsonToWebView;
 
     private CancellationTokenSource? _activeSearchCts;
     private CancellationTokenSource? _activeProfileCts;
@@ -70,7 +70,7 @@ public sealed class BridgeController
         Action<bool> setHudDragUnlockAction,
         Action toggleHudQuickVisibilityAction,
         Action<AppSettings> applyHostSettingsAction,
-        Action<string> postJsonToWebView)
+        Action<string, bool> postJsonToWebView)
     {
         _settings = settings;
         _mirrorApi = mirrorApi;
@@ -157,14 +157,14 @@ public sealed class BridgeController
         }
     }
 
-    public void BroadcastEvent(string eventName, object? payload)
+    public void BroadcastEvent(string eventName, object? payload, bool forceWhileHidden = false)
     {
         var msg = new HostEventMessage
         {
             Event = eventName,
             Payload = payload,
         };
-        _postJsonToWebView(JsonSerializer.Serialize(msg, JsonOptions));
+        _postJsonToWebView(JsonSerializer.Serialize(msg, JsonOptions), !forceWhileHidden);
     }
 
     public HostStatusPayload BuildStatusPayload()
@@ -594,6 +594,6 @@ public sealed class BridgeController
             Result = result,
             Error = error,
         };
-        _postJsonToWebView(JsonSerializer.Serialize(resp, JsonOptions));
+        _postJsonToWebView(JsonSerializer.Serialize(resp, JsonOptions), false);
     }
 }

@@ -28,7 +28,7 @@ public sealed class OsuWindowTracker : IDisposable
 
         _pollTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
         {
-            Interval = TimeSpan.FromMilliseconds(300),
+            Interval = TimeSpan.FromMilliseconds(500),
         };
         _pollTimer.Tick += (_, _) => RefreshState();
     }

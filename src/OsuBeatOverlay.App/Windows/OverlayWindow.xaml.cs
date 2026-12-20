@@ -14,6 +14,8 @@ public partial class OverlayWindow : Window
 
     private bool _webViewInitialized;
     private bool _isInitializing;
+    private bool _isWebViewSuspended;
+    private CancellationTokenSource? _suspendCts;
     private bool _standaloneMode;
     private bool _allowClose;
     private bool _isDialogOpen;
@@ -151,20 +153,89 @@ public partial class OverlayWindow : Window
         }
     }
 
-    public void PostJsonMessage(string json)
+    public void PostJsonMessage(string json, bool skipIfHidden = false)
     {
+        if (skipIfHidden && !IsVisible)
+            return;
+
         Dispatcher.InvokeAsync(() =>
         {
+            if (skipIfHidden && (!IsVisible || _isWebViewSuspended))
+                return;
+
             if (_webViewInitialized && WebView.CoreWebView2 is not null)
             {
                 WebView.CoreWebView2.PostWebMessageAsJson(json);
             }
-            else
+            else if (!skipIfHidden)
             {
                 if (_queuedOutboundMessages.Count < 30)
                     _queuedOutboundMessages.Add(json);
             }
         });
+    }
+
+    private void ResumeWebViewIfSuspended()
+    {
+        _suspendCts?.Cancel();
+        _suspendCts?.Dispose();
+        _suspendCts = null;
+
+        if (WebView.Visibility != Visibility.Visible)
+            WebView.Visibility = Visibility.Visible;
+
+        if (_isWebViewSuspended && _webViewInitialized && WebView.CoreWebView2 is not null)
+        {
+            try
+            {
+                WebView.CoreWebView2.Resume();
+            }
+            catch
+            {
+                // Ignore if already resumed
+            }
+            _isWebViewSuspended = false;
+        }
+    }
+
+    private void ScheduleWebViewSuspend()
+    {
+        _suspendCts?.Cancel();
+        _suspendCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _suspendCts = cts;
+
+        _ = Task.Delay(2000, cts.Token).ContinueWith(_ =>
+        {
+            if (cts.IsCancellationRequested)
+                return;
+
+            Dispatcher.BeginInvoke(async () =>
+            {
+                if (cts.IsCancellationRequested || IsVisible || !_webViewInitialized || WebView.CoreWebView2 is null || _isWebViewSuspended)
+                    return;
+
+                try
+                {
+                    // WebView2 requires Hidden/Collapsed visibility for TrySuspendAsync to freeze Chromium CPU/GPU to 0%
+                    WebView.Visibility = Visibility.Hidden;
+                    var ok = await WebView.CoreWebView2.TrySuspendAsync();
+                    if (!IsVisible && !cts.IsCancellationRequested)
+                    {
+                        _isWebViewSuspended = ok;
+                    }
+                    else
+                    {
+                        WebView.Visibility = Visibility.Visible;
+                        if (ok) WebView.CoreWebView2.Resume();
+                    }
+                }
+                catch
+                {
+                    WebView.Visibility = Visibility.Visible;
+                }
+            });
+        }, TaskScheduler.Default);
     }
 
     public async Task ShowAttachedToOsuAsync(OsuWindowState osuState)
@@ -173,6 +244,7 @@ public partial class OverlayWindow : Window
         _osuMinimizedOnFullscreenSwitch = false;
         _openedAtUtc = DateTimeOffset.UtcNow;
 
+        ResumeWebViewIfSuspended();
         ShowInTaskbar = false;
         Topmost = true;
 
@@ -245,6 +317,7 @@ public partial class OverlayWindow : Window
         _osuMinimizedOnFullscreenSwitch = false;
         _openedAtUtc = DateTimeOffset.UtcNow;
 
+        ResumeWebViewIfSuspended();
         ShowInTaskbar = true;
         Topmost = false;
 
@@ -306,6 +379,7 @@ public partial class OverlayWindow : Window
             _osuMinimizedOnFullscreenSwitch = false;
             Hide();
             OverlayHidden?.Invoke();
+            ScheduleWebViewSuspend();
         }
     }
 

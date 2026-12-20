@@ -40,6 +40,7 @@ public partial class App : System.Windows.Application
     private bool? _lastReportedOsuFullscreen;
     private bool _wasOsuForegroundVisible;
     private bool _liveHudQuickHidden;
+    private int _hudRefreshQueued;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -103,7 +104,7 @@ public partial class App : System.Windows.Application
             setHudDragUnlockAction: unlocked => Dispatcher.InvokeAsync(() => SetHudDragUnlockMode(unlocked)),
             toggleHudQuickVisibilityAction: () => Dispatcher.InvokeAsync(ToggleLiveHudQuickVisibility),
             applyHostSettingsAction: s => Dispatcher.InvokeAsync(() => ApplyHostSettings(s)),
-            postJsonToWebView: json => _overlayWindow.PostJsonMessage(json));
+            postJsonToWebView: (json, skipIfHidden) => _overlayWindow.PostJsonMessage(json, skipIfHidden));
 
         WireEvents();
         ApplyHostSettings(_settings.Current);
@@ -141,7 +142,7 @@ public partial class App : System.Windows.Application
         _overlayWindow.WebMessageReceived += json => _ = _bridge.HandleWebMessageAsync(json);
         _overlayWindow.OverlayHidden += () =>
         {
-            _bridge.BroadcastEvent("overlay:closed", null);
+            _bridge.BroadcastEvent("overlay:closed", null, forceWhileHidden: true);
             RefreshFloatingHandle();
             RefreshLiveHud();
         };
@@ -208,15 +209,21 @@ public partial class App : System.Windows.Application
                 _library.IsOwned,
                 _downloads.IsBeatmapsetActiveOrCompleted);
 
-            Dispatcher.BeginInvoke(() =>
+            // Coalesce UI refreshes so at most 1 RefreshLiveHud delegate is ever queued on WPF Dispatcher
+            if (Interlocked.Exchange(ref _hudRefreshQueued, 1) == 0)
             {
-                RefreshLiveHud();
-                if (_lastReportedOsuFullscreen != data.OsuFullscreen)
+                Dispatcher.BeginInvoke(() =>
                 {
-                    _lastReportedOsuFullscreen = data.OsuFullscreen;
-                    _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
-                }
-            });
+                    Volatile.Write(ref _hudRefreshQueued, 0);
+                    RefreshLiveHud();
+                    var latestFs = _telemetry.Latest.OsuFullscreen;
+                    if (_lastReportedOsuFullscreen != latestFs)
+                    {
+                        _lastReportedOsuFullscreen = latestFs;
+                        _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
+                    }
+                });
+            }
         };
 
         _sessionTracker.SummaryChanged += summary =>
@@ -384,15 +391,23 @@ public partial class App : System.Windows.Application
         _floatingHandle.Hide();
         _liveHudWindow.Hide();
         await _overlayWindow.ShowAttachedToOsuAsync(osuState);
-        _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
-        _bridge.BroadcastEvent("overlay:opened", new { inspectBeatmap });
+        BroadcastFreshStateToWebView(inspectBeatmap);
     }
 
     private async Task OpenStandaloneAsync(BeatmapsetItem? inspectBeatmap = null)
     {
         await _overlayWindow.ShowStandaloneAsync();
-        _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
-        _bridge.BroadcastEvent("overlay:opened", new { inspectBeatmap });
+        BroadcastFreshStateToWebView(inspectBeatmap);
+    }
+
+    private void BroadcastFreshStateToWebView(BeatmapsetItem? inspectBeatmap)
+    {
+        // Sync any updates skipped while WebView2 was suspended during gameplay
+        _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload(), forceWhileHidden: true);
+        _bridge.BroadcastEvent("downloads:updated", _downloads.GetSnapshot(), forceWhileHidden: true);
+        _bridge.BroadcastEvent("library:updated", new { ownedIds = _library.GetOwnedIds() }, forceWhileHidden: true);
+        _bridge.BroadcastEvent("session:summaryUpdated", _sessionTracker.GetSnapshot(), forceWhileHidden: true);
+        _bridge.BroadcastEvent("overlay:opened", new { inspectBeatmap }, forceWhileHidden: true);
     }
 
     private async Task OpenOverlayWithBeatmapAsync(BeatmapsetItem item)
