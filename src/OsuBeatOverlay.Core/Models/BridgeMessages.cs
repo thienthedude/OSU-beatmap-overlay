@@ -35,6 +35,9 @@ public sealed class HostStatusPayload
     public int OwnedBeatmapsetCount { get; set; }
     public int PendingImportCount { get; set; }
     public string HotkeyError { get; set; } = string.Empty;
+    public string HudHotkeyError { get; set; } = string.Empty;
+    public bool LiveHudQuickHidden { get; set; }
+    public bool LiveHudDragUnlocked { get; set; }
     public bool TelemetryConnected { get; set; }
     public string TelemetrySource { get; set; } = string.Empty;
     public bool TosuManagedByApp { get; set; }

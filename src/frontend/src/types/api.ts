@@ -16,16 +16,23 @@ export interface AppSettings {
   osuUsername: string;
   profileMode: 'auto' | 'osu' | 'taiko' | 'fruits' | 'mania';
   liveHudEnabled: boolean;
+  liveHudToggleHotkey: string;
   liveHudShowPp: boolean;
   liveHudShowHits: boolean;
+  liveHudShowStrainGraph: boolean;
+  liveHudShowHitError: boolean;
   liveHudShowInMenu: boolean;
-  liveHudPosition: 'TopLeft' | 'TopRight' | 'BottomLeft' | 'BottomRight';
+  liveHudPosition: 'TopLeft' | 'TopRight' | 'BottomLeft' | 'BottomRight' | 'Custom';
+  liveHudCustomXRatio: number;
+  liveHudCustomYRatio: number;
   liveHudMonitor: 'OsuMonitor' | 'SecondaryMonitor';
   liveHudOpacity: number;
   telemetryEndpoint: string;
   autoManageTosu: boolean;
   tosuExecutablePath: string;
   tosuIngameOverlayEnabled: boolean;
+  multiplayerMode: 'Toast' | 'AutoDownload' | 'Off';
+  dailyPpGoal: number;
 }
 
 export interface HostStatus {
@@ -37,6 +44,9 @@ export interface HostStatus {
   ownedBeatmapsetCount: number;
   pendingImportCount: number;
   hotkeyError: string;
+  hudHotkeyError?: string;
+  liveHudQuickHidden?: boolean;
+  liveHudDragUnlocked?: boolean;
   telemetryConnected?: boolean;
   telemetrySource?: string;
   tosuManagedByApp?: boolean;
@@ -295,6 +305,90 @@ export interface ProfileBundle {
   error?: string | null;
 }
 
+export interface SessionRecordedPlay {
+  beatmapsetId: number;
+  beatmapId: number;
+  title: string;
+  artist: string;
+  version: string;
+  modeInt: number;
+  stars: number;
+  keyCount: number;
+  mods: string;
+  pp: number;
+  accuracy: number;
+  grade: string;
+  passed: boolean;
+  countGeki: number;
+  count300: number;
+  countKatu: number;
+  count100: number;
+  count50: number;
+  countMiss: number;
+  durationSeconds: number;
+  playedAt: string;
+}
+
+export interface SessionSummary {
+  dateKey: string;
+  startedAt: string;
+  username: string;
+  modeInt: number;
+  startPp: number;
+  currentPp: number;
+  ppDelta: number;
+  startGlobalRank: number;
+  currentGlobalRank: number;
+  rankDelta: number;
+  dailyPpGoal: number;
+  totalPlays: number;
+  passCount: number;
+  failOrRetryCount: number;
+  totalPlaySeconds: number;
+  bestPlay?: SessionRecordedPlay | null;
+  plays: SessionRecordedPlay[];
+}
+
+export interface RecommendationRequest {
+  username?: string;
+  mode?: string;
+  preset: 'farm' | 'push' | 'warmup';
+  keyCountFilter?: number | null;
+  manualStars?: number | null;
+  limit?: number;
+}
+
+export interface SkillProfileDna {
+  username: string;
+  mode: string;
+  modeInt: number;
+  comfortStars: number;
+  minTargetStars: number;
+  maxTargetStars: number;
+  minBpm: number;
+  maxBpm: number;
+  targetPp: number;
+  preferredKeyCount?: number | null;
+  sampledTopPlays: number;
+}
+
+export interface RecommendedBeatmapItem {
+  beatmapset: BeatmapsetItem;
+  matchScore: number;
+  matchedStars: number;
+  estimatedTargetPp: number;
+  matchedDiffName: string;
+  matchReason: string;
+}
+
+export interface RecommendationResult {
+  preset: 'farm' | 'push' | 'warmup';
+  dna: SkillProfileDna;
+  items: RecommendedBeatmapItem[];
+  mirrorUsed: string;
+  error?: string | null;
+}
+
 export interface InitState {
   settings: AppSettings;
   status: HostStatus;
@@ -302,4 +396,5 @@ export interface InitState {
   ownedIds: number[];
   detectedUsername?: string;
   sessionPlays?: SessionPlayItem[];
+  sessionSummary?: SessionSummary;
 }

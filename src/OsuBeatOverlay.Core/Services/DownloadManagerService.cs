@@ -79,6 +79,14 @@ public sealed partial class DownloadManagerService : IDisposable
         }
     }
 
+    public bool IsBeatmapsetActiveOrCompleted(long beatmapsetId)
+    {
+        if (beatmapsetId <= 0) return false;
+        return _tasks.Values.Any(t =>
+            t.BeatmapsetId == beatmapsetId &&
+            t.Status is DownloadStatuses.Queued or DownloadStatuses.Downloading or DownloadStatuses.WaitingForGameplayEnd or DownloadStatuses.Importing or DownloadStatuses.Completed);
+    }
+
     public DownloadTaskItem Enqueue(DownloadRequest request)
     {
         // Deduplicate if same beatmapset is already queued / downloading / waiting

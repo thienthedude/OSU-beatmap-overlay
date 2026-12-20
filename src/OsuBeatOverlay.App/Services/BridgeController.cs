@@ -25,18 +25,26 @@ public sealed class BridgeController
     private readonly LocalRecentPlaysService _recentPlays;
     private readonly LiveTelemetryService _telemetry;
     private readonly TosuProcessManager _tosuManager;
+    private readonly SessionTrackerService _sessionTracker;
+    private readonly MapRecommenderService _recommender;
 
     private readonly Func<OsuWindowState> _getOsuState;
     private readonly Func<bool> _getStandaloneMode;
     private readonly Func<string> _getHotkeyError;
+    private readonly Func<string> _getHudHotkeyError;
+    private readonly Func<bool> _getHudQuickHidden;
+    private readonly Func<bool> _getHudDragUnlocked;
     private readonly Action _closeOverlayAction;
     private readonly Action _dragWindowAction;
     private readonly Action<bool> _setDialogOpenAction;
+    private readonly Action<bool> _setHudDragUnlockAction;
+    private readonly Action _toggleHudQuickVisibilityAction;
     private readonly Action<AppSettings> _applyHostSettingsAction;
     private readonly Action<string> _postJsonToWebView;
 
     private CancellationTokenSource? _activeSearchCts;
     private CancellationTokenSource? _activeProfileCts;
+    private CancellationTokenSource? _activeRecommendCts;
 
     public BridgeController(
         SettingsService settings,
@@ -48,12 +56,19 @@ public sealed class BridgeController
         LocalRecentPlaysService recentPlays,
         LiveTelemetryService telemetry,
         TosuProcessManager tosuManager,
+        SessionTrackerService sessionTracker,
+        MapRecommenderService recommender,
         Func<OsuWindowState> getOsuState,
         Func<bool> getStandaloneMode,
         Func<string> getHotkeyError,
+        Func<string> getHudHotkeyError,
+        Func<bool> getHudQuickHidden,
+        Func<bool> getHudDragUnlocked,
         Action closeOverlayAction,
         Action dragWindowAction,
         Action<bool> setDialogOpenAction,
+        Action<bool> setHudDragUnlockAction,
+        Action toggleHudQuickVisibilityAction,
         Action<AppSettings> applyHostSettingsAction,
         Action<string> postJsonToWebView)
     {
@@ -66,12 +81,19 @@ public sealed class BridgeController
         _recentPlays = recentPlays;
         _telemetry = telemetry;
         _tosuManager = tosuManager;
+        _sessionTracker = sessionTracker;
+        _recommender = recommender;
         _getOsuState = getOsuState;
         _getStandaloneMode = getStandaloneMode;
         _getHotkeyError = getHotkeyError;
+        _getHudHotkeyError = getHudHotkeyError;
+        _getHudQuickHidden = getHudQuickHidden;
+        _getHudDragUnlocked = getHudDragUnlocked;
         _closeOverlayAction = closeOverlayAction;
         _dragWindowAction = dragWindowAction;
         _setDialogOpenAction = setDialogOpenAction;
+        _setHudDragUnlockAction = setHudDragUnlockAction;
+        _toggleHudQuickVisibilityAction = toggleHudQuickVisibilityAction;
         _applyHostSettingsAction = applyHostSettingsAction;
         _postJsonToWebView = postJsonToWebView;
     }
@@ -98,9 +120,14 @@ public sealed class BridgeController
                 "app.getInitState" => BuildInitState(),
                 "beatmaps.search" => await HandleSearchAsync(req.Params),
                 "beatmaps.lookup" => await HandleLookupAsync(req.Params),
+                "recommendations.get" => await HandleGetRecommendationsAsync(req.Params),
                 "profile.get" => await HandleGetProfileAsync(req.Params),
                 "profile.getLocalRecent" => await HandleGetLocalRecentAsync(),
+                "session.getSummary" => _sessionTracker.GetSnapshot(),
+                "session.reset" => _sessionTracker.ResetSession(),
+                "session.setGoal" => HandleSetDailyGoal(req.Params),
                 "downloads.enqueue" => HandleEnqueueDownload(req.Params),
+                "downloads.enqueueBatch" => HandleEnqueueBatch(req.Params),
                 "downloads.cancel" => HandleCancelDownload(req.Params),
                 "downloads.retry" => HandleRetryDownload(req.Params),
                 "downloads.clearFinished" => HandleClearFinished(),
@@ -110,6 +137,8 @@ public sealed class BridgeController
                 "library.openSongsFolder" => HandleOpenSongsFolder(),
                 "tosu.browseExecutable" => HandleBrowseTosuExecutable(),
                 "tosu.restart" => HandleRestartTosu(),
+                "hud.setDragUnlock" => HandleSetHudDragUnlock(req.Params),
+                "hud.toggleQuickVisibility" => HandleToggleHudQuickVisibility(),
                 "overlay.close" => HandleCloseOverlay(),
                 "overlay.dragWindow" => HandleDragWindow(),
                 "overlay.openExternalUrl" => HandleOpenExternalUrl(req.Params),
@@ -151,6 +180,9 @@ public sealed class BridgeController
             OwnedBeatmapsetCount = _library.OwnedCount,
             PendingImportCount = _importService.PendingImportCount,
             HotkeyError = _getHotkeyError(),
+            HudHotkeyError = _getHudHotkeyError(),
+            LiveHudQuickHidden = _getHudQuickHidden(),
+            LiveHudDragUnlocked = _getHudDragUnlocked(),
             TelemetryConnected = _telemetry.IsConnected,
             TelemetrySource = _telemetry.ActiveSource,
             TosuManagedByApp = _tosuManager.IsManagedRunning,
@@ -174,6 +206,7 @@ public sealed class BridgeController
         ownedIds = _library.GetOwnedIds(),
         detectedUsername = _library.DetectOsuUsername(),
         sessionPlays = _recentPlays.GetSessionPlays(),
+        sessionSummary = _sessionTracker.GetSnapshot(),
     };
 
     private async Task<ProfileBundle> HandleGetProfileAsync(JsonElement? payload)
@@ -213,6 +246,11 @@ public sealed class BridgeController
 
         await Task.WhenAll(localScoresTask, onlineTask);
         var (profile, recent, best, error) = await onlineTask;
+
+        if (profile is not null)
+        {
+            _sessionTracker.OnProfileFetched(profile);
+        }
 
         return new ProfileBundle
         {
@@ -274,6 +312,88 @@ public sealed class BridgeController
 
         var reference = new ParsedBeatmapReference(setId, bmId, $"{setId ?? bmId}");
         return await _mirrorApi.ResolveReferenceAsync(reference, _settings.Current.PreferredMirror, _library.IsOwned);
+    }
+
+    private async Task<RecommendationResult> HandleGetRecommendationsAsync(JsonElement? payload)
+    {
+        _activeRecommendCts?.Cancel();
+        _activeRecommendCts?.Dispose();
+        _activeRecommendCts = new CancellationTokenSource();
+        var ct = _activeRecommendCts.Token;
+
+        var req = payload.HasValue
+            ? JsonSerializer.Deserialize<RecommendationRequest>(payload.Value.GetRawText(), JsonOptions) ?? new RecommendationRequest()
+            : new RecommendationRequest();
+
+        var settings = _settings.Current;
+        if (string.IsNullOrWhiteSpace(req.Username))
+        {
+            req.Username = !string.IsNullOrWhiteSpace(settings.OsuUsername)
+                ? settings.OsuUsername
+                : _library.DetectOsuUsername();
+        }
+        if (string.IsNullOrWhiteSpace(req.Mode) || string.Equals(req.Mode, "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            req.Mode = settings.ProfileMode;
+        }
+
+        return await _recommender.GetRecommendationsAsync(req, settings.PreferredMirror, _library.IsOwned, ct);
+    }
+
+    private object HandleSetDailyGoal(JsonElement? payload)
+    {
+        double goal = 25.0;
+        if (payload.HasValue && payload.Value.ValueKind == JsonValueKind.Object &&
+            payload.Value.TryGetProperty("goal", out var g) && g.ValueKind == JsonValueKind.Number)
+        {
+            goal = g.GetDouble();
+        }
+
+        var updated = _settings.Current;
+        updated.DailyPpGoal = Math.Clamp(goal, 0, 5000);
+        var saved = _settings.Update(updated, applyStartupRegistry: false);
+        _sessionTracker.UpdateDailyGoal(saved.DailyPpGoal);
+        _applyHostSettingsAction(saved);
+        return new { settings = saved, sessionSummary = _sessionTracker.GetSnapshot() };
+    }
+
+    private List<DownloadTaskItem> HandleEnqueueBatch(JsonElement? payload)
+    {
+        var results = new List<DownloadTaskItem>();
+        if (!payload.HasValue || payload.Value.ValueKind != JsonValueKind.Array)
+            return results;
+
+        var requests = JsonSerializer.Deserialize<List<DownloadRequest>>(payload.Value.GetRawText(), JsonOptions);
+        if (requests is null)
+            return results;
+
+        foreach (var req in requests)
+        {
+            if (req.BeatmapsetId <= 0 || _library.IsOwned(req.BeatmapsetId))
+                continue;
+            results.Add(_downloads.Enqueue(req));
+        }
+
+        return results;
+    }
+
+    private object HandleSetHudDragUnlock(JsonElement? payload)
+    {
+        var unlocked = true;
+        if (payload.HasValue && payload.Value.ValueKind == JsonValueKind.Object &&
+            payload.Value.TryGetProperty("unlocked", out var u))
+        {
+            unlocked = u.ValueKind == JsonValueKind.True;
+        }
+
+        _setHudDragUnlockAction(unlocked);
+        return new { unlocked, status = BuildStatusPayload() };
+    }
+
+    private object HandleToggleHudQuickVisibility()
+    {
+        _toggleHudQuickVisibilityAction();
+        return new { status = BuildStatusPayload() };
     }
 
     private DownloadTaskItem HandleEnqueueDownload(JsonElement? payload)

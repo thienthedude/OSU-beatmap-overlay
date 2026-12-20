@@ -23,6 +23,9 @@ public partial class App : System.Windows.Application
     private LocalRecentPlaysService _recentPlays = null!;
     private LiveTelemetryService _telemetry = null!;
     private TosuProcessManager _tosuManager = null!;
+    private SessionTrackerService _sessionTracker = null!;
+    private MultiplayerWatcherService _multiplayerWatcher = null!;
+    private MapRecommenderService _recommender = null!;
 
     private OsuWindowTracker _osuTracker = null!;
     private GlobalHotkeyManager _hotkeyManager = null!;
@@ -36,6 +39,7 @@ public partial class App : System.Windows.Application
     private BridgeController _bridge = null!;
     private bool? _lastReportedOsuFullscreen;
     private bool _wasOsuForegroundVisible;
+    private bool _liveHudQuickHidden;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -58,6 +62,9 @@ public partial class App : System.Windows.Application
         _recentPlays = new LocalRecentPlaysService();
         _telemetry = new LiveTelemetryService();
         _tosuManager = new TosuProcessManager();
+        _sessionTracker = new SessionTrackerService(initialDailyPpGoal: _settings.Current.DailyPpGoal);
+        _multiplayerWatcher = new MultiplayerWatcherService();
+        _recommender = new MapRecommenderService(_profileService, _mirrorApi);
         AppDomain.CurrentDomain.ProcessExit += (_, _) => _tosuManager.Dispose();
 
         _library.Configure(_settings.Current.OsuDirectory);
@@ -82,12 +89,19 @@ public partial class App : System.Windows.Application
             recentPlays: _recentPlays,
             telemetry: _telemetry,
             tosuManager: _tosuManager,
+            sessionTracker: _sessionTracker,
+            recommender: _recommender,
             getOsuState: () => _osuTracker.CurrentState,
             getStandaloneMode: () => _overlayWindow.IsStandaloneMode,
             getHotkeyError: () => _hotkeyManager.LastError,
+            getHudHotkeyError: () => _hotkeyManager.HudLastError,
+            getHudQuickHidden: () => _liveHudQuickHidden,
+            getHudDragUnlocked: () => _liveHudWindow.IsDragUnlocked,
             closeOverlayAction: () => Dispatcher.InvokeAsync(CloseOverlayAndRestoreFocus),
             dragWindowAction: () => Dispatcher.InvokeAsync(() => _overlayWindow.StartStandaloneDrag()),
             setDialogOpenAction: open => Dispatcher.Invoke(() => _overlayWindow.SetDialogOpen(open)),
+            setHudDragUnlockAction: unlocked => Dispatcher.InvokeAsync(() => SetHudDragUnlockMode(unlocked)),
+            toggleHudQuickVisibilityAction: () => Dispatcher.InvokeAsync(ToggleLiveHudQuickVisibility),
             applyHostSettingsAction: s => Dispatcher.InvokeAsync(() => ApplyHostSettings(s)),
             postJsonToWebView: json => _overlayWindow.PostJsonMessage(json));
 
@@ -135,6 +149,22 @@ public partial class App : System.Windows.Application
         _floatingHandle.Clicked += () => _ = OpenOverlayAsync();
 
         _hotkeyManager.HotkeyPressed += () => Dispatcher.InvokeAsync(OnGlobalHotkeyPressed);
+        _hotkeyManager.HudToggleHotkeyPressed += () => Dispatcher.InvokeAsync(ToggleLiveHudQuickVisibility);
+
+        _liveHudWindow.CustomPositionSaved += (xRatio, yRatio) =>
+        {
+            var updated = _settings.Current;
+            updated.LiveHudPosition = "Custom";
+            updated.LiveHudCustomXRatio = xRatio;
+            updated.LiveHudCustomYRatio = yRatio;
+            var saved = _settings.Update(updated, applyStartupRegistry: false);
+            ApplyHostSettings(saved);
+        };
+        _liveHudWindow.DragLockChanged += () =>
+        {
+            _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
+            RefreshLiveHud();
+        };
 
         _osuTracker.StateChanged += state =>
         {
@@ -169,15 +199,31 @@ public partial class App : System.Windows.Application
             _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
         };
 
-        _telemetry.TelemetryUpdated += data => Dispatcher.BeginInvoke(() =>
+        _telemetry.TelemetryUpdated += data =>
         {
-            RefreshLiveHud();
-            if (_lastReportedOsuFullscreen != data.OsuFullscreen)
+            _sessionTracker.OnTelemetry(data);
+            _multiplayerWatcher.OnTelemetry(
+                data,
+                _settings.Current.MultiplayerMode,
+                _library.IsOwned,
+                _downloads.IsBeatmapsetActiveOrCompleted);
+
+            Dispatcher.BeginInvoke(() =>
             {
-                _lastReportedOsuFullscreen = data.OsuFullscreen;
-                _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
-            }
-        });
+                RefreshLiveHud();
+                if (_lastReportedOsuFullscreen != data.OsuFullscreen)
+                {
+                    _lastReportedOsuFullscreen = data.OsuFullscreen;
+                    _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
+                }
+            });
+        };
+
+        _sessionTracker.SummaryChanged += summary =>
+            _bridge.BroadcastEvent("session:summaryUpdated", summary);
+
+        _multiplayerWatcher.MissingBeatmapDetected += (setId, bmId) =>
+            _ = HandleMultiplayerMissingBeatmapAsync(setId, bmId);
         _telemetry.ConnectionStateChanged += (_, _) =>
             Dispatcher.BeginInvoke(() =>
             {
@@ -232,8 +278,10 @@ public partial class App : System.Windows.Application
     private void ApplyHostSettings(AppSettings s)
     {
         _hotkeyManager.TryRegister(s.Hotkey);
+        _hotkeyManager.TryRegisterHudToggle(s.LiveHudToggleHotkey);
         _library.Configure(s.OsuDirectory);
         _clipboardWatcher.Enabled = !string.Equals(s.ClipboardMode, "Off", StringComparison.OrdinalIgnoreCase);
+        _sessionTracker.UpdateDailyGoal(s.DailyPpGoal);
         _tosuManager.ApplySettings(
             s.LiveHudEnabled,
             s.AutoManageTosu,
@@ -249,6 +297,34 @@ public partial class App : System.Windows.Application
         _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
     }
 
+    private void ToggleLiveHudQuickVisibility()
+    {
+        if (!_settings.Current.LiveHudEnabled)
+            return;
+
+        _liveHudQuickHidden = !_liveHudQuickHidden;
+        RefreshLiveHud();
+        _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
+    }
+
+    private void SetHudDragUnlockMode(bool unlocked)
+    {
+        if (unlocked)
+        {
+            _liveHudQuickHidden = false;
+            if (_overlayWindow.IsOverlayVisible)
+            {
+                CloseOverlayAndRestoreFocus();
+            }
+        }
+
+        _liveHudWindow.SetDragUnlockMode(
+            unlocked,
+            _osuTracker.CurrentState,
+            _settings.Current,
+            _osuTracker.OsuWindowHandle);
+    }
+
     private void RefreshLiveHud()
     {
         _liveHudWindow.UpdateHud(
@@ -256,7 +332,8 @@ public partial class App : System.Windows.Application
             _telemetry.Latest,
             _settings.Current,
             _overlayWindow.IsOverlayVisible,
-            _osuTracker.OsuWindowHandle);
+            _osuTracker.OsuWindowHandle,
+            _liveHudQuickHidden);
     }
 
     private void RefreshFloatingHandle()
@@ -380,6 +457,44 @@ public partial class App : System.Windows.Application
                 });
             });
         }
+    }
+
+    private async Task HandleMultiplayerMissingBeatmapAsync(long beatmapsetId, long beatmapId)
+    {
+        var mode = _settings.Current.MultiplayerMode;
+        if (string.Equals(mode, "Off", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (_library.IsOwned(beatmapsetId) || _downloads.IsBeatmapsetActiveOrCompleted(beatmapsetId))
+            return;
+
+        var reference = new ParsedBeatmapReference(beatmapsetId, beatmapId > 0 ? beatmapId : null, $"multi/{beatmapsetId}");
+        var item = await _mirrorApi.ResolveReferenceAsync(reference, _settings.Current.PreferredMirror, _library.IsOwned);
+        if (item is null || item.Owned)
+            return;
+
+        if (string.Equals(mode, "AutoDownload", StringComparison.OrdinalIgnoreCase))
+        {
+            _downloads.Enqueue(new DownloadRequest
+            {
+                BeatmapsetId = item.Id,
+                Title = item.Title,
+                Artist = item.Artist,
+                Creator = item.Creator,
+                CoverUrl = item.Covers.List,
+            });
+            return;
+        }
+
+        await Dispatcher.InvokeAsync(() =>
+        {
+            _clipboardToast.ShowBeatmap(
+                item,
+                _osuTracker.CurrentState,
+                _settings.Current.Language,
+                _settings.Current.AccentHue,
+                isMultiplayerMissing: true);
+        });
     }
 
     private async Task HandleCopiedBeatmapLinkAsync(ParsedBeatmapReference reference)

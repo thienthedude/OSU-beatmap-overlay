@@ -21,10 +21,15 @@ public sealed class AppSettings
 
     // Live in-game PP & Hit Counter HUD (via tosu / gosumemory WebSocket)
     public bool LiveHudEnabled { get; set; } = true;
+    public string LiveHudToggleHotkey { get; set; } = "Alt+H";
     public bool LiveHudShowPp { get; set; } = true;
     public bool LiveHudShowHits { get; set; } = true;
+    public bool LiveHudShowStrainGraph { get; set; } = true;
+    public bool LiveHudShowHitError { get; set; } = true;
     public bool LiveHudShowInMenu { get; set; } = false;
-    public string LiveHudPosition { get; set; } = "BottomRight"; // TopLeft | TopRight | BottomLeft | BottomRight
+    public string LiveHudPosition { get; set; } = "BottomRight"; // TopLeft | TopRight | BottomLeft | BottomRight | Custom
+    public double LiveHudCustomXRatio { get; set; } = 0.78;
+    public double LiveHudCustomYRatio { get; set; } = 0.82;
     public string LiveHudMonitor { get; set; } = "OsuMonitor"; // OsuMonitor | SecondaryMonitor
     public double LiveHudOpacity { get; set; } = 0.90;
     public string TelemetryEndpoint { get; set; } = "http://127.0.0.1:24050";
@@ -33,6 +38,10 @@ public sealed class AppSettings
     // Advanced opt-in: enables tosu's own In-Game Overlay (ENABLE_INGAME_OVERLAY=true) for Exclusive Fullscreen.
     // Default false to keep 100% zero DLL injection into osu!.exe.
     public bool TosuIngameOverlayEnabled { get; set; } = false;
+
+    // Multiplayer missing beatmap auto-helper & Daily Session goal
+    public string MultiplayerMode { get; set; } = "Toast"; // "Toast" | "AutoDownload" | "Off"
+    public double DailyPpGoal { get; set; } = 25.0;
 
     public AppSettings Clone() => new()
     {
@@ -53,15 +62,22 @@ public sealed class AppSettings
         OsuUsername = OsuUsername?.Trim() ?? string.Empty,
         ProfileMode = ProfileMode is "osu" or "taiko" or "fruits" or "mania" ? ProfileMode : "auto",
         LiveHudEnabled = LiveHudEnabled,
+        LiveHudToggleHotkey = string.IsNullOrWhiteSpace(LiveHudToggleHotkey) ? "Alt+H" : LiveHudToggleHotkey.Trim(),
         LiveHudShowPp = LiveHudShowPp,
         LiveHudShowHits = LiveHudShowHits,
+        LiveHudShowStrainGraph = LiveHudShowStrainGraph,
+        LiveHudShowHitError = LiveHudShowHitError,
         LiveHudShowInMenu = LiveHudShowInMenu,
-        LiveHudPosition = LiveHudPosition is "TopLeft" or "TopRight" or "BottomLeft" or "BottomRight" ? LiveHudPosition : "BottomRight",
+        LiveHudPosition = LiveHudPosition is "TopLeft" or "TopRight" or "BottomLeft" or "BottomRight" or "Custom" ? LiveHudPosition : "BottomRight",
+        LiveHudCustomXRatio = Math.Clamp(LiveHudCustomXRatio, 0.0, 1.0),
+        LiveHudCustomYRatio = Math.Clamp(LiveHudCustomYRatio, 0.0, 1.0),
         LiveHudMonitor = LiveHudMonitor == "SecondaryMonitor" ? "SecondaryMonitor" : "OsuMonitor",
         LiveHudOpacity = Math.Clamp(LiveHudOpacity, 0.35, 1.0),
         TelemetryEndpoint = string.IsNullOrWhiteSpace(TelemetryEndpoint) ? "http://127.0.0.1:24050" : TelemetryEndpoint.Trim().TrimEnd('/'),
         AutoManageTosu = AutoManageTosu,
         TosuExecutablePath = TosuExecutablePath?.Trim() ?? string.Empty,
         TosuIngameOverlayEnabled = TosuIngameOverlayEnabled,
+        MultiplayerMode = MultiplayerMode is "AutoDownload" or "Off" ? MultiplayerMode : "Toast",
+        DailyPpGoal = Math.Clamp(DailyPpGoal, 0.0, 5000.0),
     };
 }

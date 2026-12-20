@@ -16,10 +16,10 @@ public static class TosuIngameHudExporter
     private const string MetadataText = """
         Usecase: ingame, obs
         Name: OsuBeatOverlay Live PP HUD
-        Version: 1.1.0
+        Version: 1.2.0
         Author: OsuBeatOverlay
         CompatibleWith: tosu
-        Resolution: 480x110
+        Resolution: 480x165
         """;
 
     public static string EnsureIngameHudAssets(string tosuExePath, AppSettings? settings)
@@ -59,6 +59,8 @@ public static class TosuIngameHudExporter
             accentHue = settings.AccentHue,
             showPp = settings.LiveHudShowPp,
             showHits = settings.LiveHudShowHits,
+            showStrainGraph = settings.LiveHudShowStrainGraph,
+            showHitError = settings.LiveHudShowHitError,
             showInMenu = settings.LiveHudShowInMenu,
             opacity = Math.Clamp(settings.LiveHudOpacity, 0.35, 1.0),
         };

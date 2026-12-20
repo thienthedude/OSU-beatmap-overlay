@@ -1,6 +1,9 @@
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using OsuBeatOverlay.App.Native;
 using OsuBeatOverlay.Core.Models;
 using OsuBeatOverlay.Core.Native;
@@ -13,16 +16,25 @@ public partial class LiveHudWindow : Window
     private static readonly SolidColorBrush BrushCyan = Freeze(System.Windows.Media.Color.FromRgb(0x60, 0xD5, 0xFF));
     private static readonly SolidColorBrush BrushEmerald = Freeze(System.Windows.Media.Color.FromRgb(0x4A, 0xDE, 0x80));
     private static readonly SolidColorBrush BrushAmber = Freeze(System.Windows.Media.Color.FromRgb(0xFB, 0xBF, 0x24));
+    private static readonly SolidColorBrush BrushRose = Freeze(System.Windows.Media.Color.FromRgb(0xFB, 0x71, 0x85));
     private static readonly SolidColorBrush BrushZinc = Freeze(System.Windows.Media.Color.FromRgb(0xA1, 0xA1, 0xAA));
     private static readonly SolidColorBrush BrushDarkText = Freeze(System.Windows.Media.Color.FromRgb(0x16, 0x0E, 0x14));
     private static readonly SolidColorBrush BrushWhiteText = Freeze(Colors.White);
     private static readonly SolidColorBrush BrushGoldText = Freeze(System.Windows.Media.Color.FromRgb(0xFF, 0xD9, 0x66));
     private static readonly SolidColorBrush BrushStarGoldBorder = Freeze(System.Windows.Media.Color.FromArgb(0x99, 0xFF, 0xD9, 0x66));
     private static readonly SolidColorBrush BrushStarSubtleBorder = Freeze(System.Windows.Media.Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush BrushErrorTrack = Freeze(System.Windows.Media.Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush BrushErrorBandPerfect = Freeze(System.Windows.Media.Color.FromArgb(0x55, 0x60, 0xD5, 0xFF));
+    private static readonly SolidColorBrush BrushErrorBandGood = Freeze(System.Windows.Media.Color.FromArgb(0x3A, 0x4A, 0xDE, 0x80));
+    private static readonly SolidColorBrush BrushErrorCenter = Freeze(System.Windows.Media.Color.FromArgb(0xDD, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush BrushStrainUpcoming = Freeze(System.Windows.Media.Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush BrushPlayhead = Freeze(System.Windows.Media.Color.FromArgb(0xEE, 0xFF, 0xFF, 0xFF));
 
     private int _cachedAccentHue = -1;
     private SolidColorBrush _accentBrush = Freeze(System.Windows.Media.Color.FromRgb(0xFF, 0x66, 0xAB));
+    private SolidColorBrush _accentSoftBrush = Freeze(System.Windows.Media.Color.FromArgb(0xAA, 0xFF, 0x66, 0xAB));
     private SolidColorBrush _accentBorderBrush = Freeze(System.Windows.Media.Color.FromArgb(0x88, 0xFF, 0x66, 0xAB));
+    private SolidColorBrush _dragBannerBg = Freeze(System.Windows.Media.Color.FromArgb(0x40, 0xFF, 0x66, 0xAB));
 
     private int _lastPosX = int.MinValue;
     private int _lastPosY = int.MinValue;
@@ -30,17 +42,96 @@ public partial class LiveHudWindow : Window
     private int _lastPosH = -1;
     private OsuWindowState _lastOsuState = OsuWindowState.NotRunning;
     private string _lastPosition = "BottomRight";
+    private double _lastCustomXRatio = 0.78;
+    private double _lastCustomYRatio = 0.82;
     private string _lastMonitorMode = "OsuMonitor";
     private IntPtr _lastOsuHwnd = IntPtr.Zero;
+    private bool _dragUnlocked;
+
+    public bool IsDragUnlocked => _dragUnlocked;
+    public event Action<double, double>? CustomPositionSaved;
+    public event Action? DragLockChanged;
 
     public LiveHudWindow()
     {
         InitializeComponent();
         SizeChanged += (_, _) =>
         {
-            if (IsVisible && _lastOsuState.IsRunning)
-                PositionOverOsuIfChanged(_lastOsuState, _lastPosition, _lastMonitorMode, _lastOsuHwnd);
+            if (IsVisible && !_dragUnlocked && _lastOsuState.IsRunning)
+            {
+                PositionOverOsuIfChanged(_lastOsuState, _lastPosition, _lastCustomXRatio, _lastCustomYRatio, _lastMonitorMode, _lastOsuHwnd);
+            }
         };
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ApplyClickThroughStyle(!_dragUnlocked);
+    }
+
+    private void ApplyClickThroughStyle(bool clickThrough)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        IsHitTestVisible = !clickThrough;
+        if (clickThrough)
+        {
+            Win32Interop.ApplyExtendedStyle(
+                hwnd,
+                Win32Interop.WS_EX_TOOLWINDOW | Win32Interop.WS_EX_NOACTIVATE | Win32Interop.WS_EX_TRANSPARENT);
+        }
+        else
+        {
+            Win32Interop.ApplyExtendedStyle(
+                hwnd,
+                Win32Interop.WS_EX_TOOLWINDOW,
+                Win32Interop.WS_EX_TRANSPARENT | Win32Interop.WS_EX_NOACTIVATE);
+        }
+    }
+
+    public void SetDragUnlockMode(
+        bool unlocked,
+        OsuWindowState osuState,
+        AppSettings settings,
+        IntPtr osuHwnd = default)
+    {
+        _dragUnlocked = unlocked;
+        var isEn = string.Equals(settings.Language, "en", StringComparison.OrdinalIgnoreCase);
+
+        EnsureAccentBrushes(settings.AccentHue);
+        DragHintText.Text = isEn ? "✋ Drag HUD anywhere" : "✋ Kéo thả HUD tới vị trí bất kỳ";
+        LockPositionBtn.Content = isEn ? "🔒 Lock" : "🔒 Khóa";
+        DragBanner.Visibility = unlocked ? Visibility.Visible : Visibility.Collapsed;
+
+        _lastOsuState = osuState;
+        _lastPosition = settings.LiveHudPosition;
+        _lastCustomXRatio = settings.LiveHudCustomXRatio;
+        _lastCustomYRatio = settings.LiveHudCustomYRatio;
+        _lastMonitorMode = settings.LiveHudMonitor;
+        _lastOsuHwnd = osuHwnd;
+
+        if (unlocked)
+        {
+            Opacity = 0.98;
+            if (!IsVisible)
+            {
+                _lastPosX = int.MinValue;
+                Show();
+                UpdateLayout();
+            }
+
+            ApplyClickThroughStyle(clickThrough: false);
+            PositionOverOsuIfChanged(osuState, settings.LiveHudPosition, settings.LiveHudCustomXRatio, settings.LiveHudCustomYRatio, settings.LiveHudMonitor, osuHwnd);
+            Activate();
+        }
+        else
+        {
+            ApplyClickThroughStyle(clickThrough: true);
+        }
+
+        DragLockChanged?.Invoke();
     }
 
     public void EnsureAboveOsu(IntPtr osuHwnd = default)
@@ -66,24 +157,24 @@ public partial class LiveHudWindow : Window
         }
     }
 
-    protected override void OnSourceInitialized(EventArgs e)
-    {
-        base.OnSourceInitialized(e);
-        var hwnd = new WindowInteropHelper(this).Handle;
-        // 100% click-through, non-activating, hidden from Alt-Tab
-        Win32Interop.ApplyExtendedStyle(
-            hwnd,
-            Win32Interop.WS_EX_TOOLWINDOW | Win32Interop.WS_EX_NOACTIVATE | Win32Interop.WS_EX_TRANSPARENT);
-    }
-
     public void UpdateHud(
         OsuWindowState osuState,
         LiveGameplayTelemetry telemetry,
         AppSettings settings,
         bool overlayOpen,
-        IntPtr osuHwnd = default)
+        IntPtr osuHwnd = default,
+        bool quickHidden = false)
     {
-        var anySectionVisible = settings.LiveHudShowPp || settings.LiveHudShowHits;
+        // Keep HUD visible and stationary while user is dragging to position it
+        if (_dragUnlocked)
+        {
+            EnsureAccentBrushes(settings.AccentHue);
+            _lastOsuState = osuState;
+            _lastOsuHwnd = osuHwnd;
+            return;
+        }
+
+        var anySectionVisible = settings.LiveHudShowPp || settings.LiveHudShowHits || settings.LiveHudShowStrainGraph || settings.LiveHudShowHitError;
         var gameplayMatches = telemetry.IsPlayingOrResults || settings.LiveHudShowInMenu;
         var hasSecondaryMonitor = System.Windows.Forms.Screen.AllScreens.Length > 1;
         var useSecondaryMonitor =
@@ -108,6 +199,7 @@ public partial class LiveHudWindow : Window
 
         var shouldShow =
             settings.LiveHudEnabled &&
+            !quickHidden &&
             anySectionVisible &&
             !delegatedToIngameFullscreen &&
             telemetry.Connected &&
@@ -123,6 +215,7 @@ public partial class LiveHudWindow : Window
 
         EnsureAccentBrushes(settings.AccentHue);
         Opacity = Math.Clamp(settings.LiveHudOpacity, 0.35, 1.0);
+        DragBanner.Visibility = Visibility.Collapsed;
 
         // Top meta row: Star Rating + Key Count + Mods + Acc/UR
         var stars = telemetry.IsPlayingOrResults
@@ -188,7 +281,7 @@ public partial class LiveHudWindow : Window
         DividerBar.Visibility = (settings.LiveHudShowPp && settings.LiveHudShowHits) ? Visibility.Visible : Visibility.Collapsed;
         PpPanel.Margin = settings.LiveHudShowHits ? new Thickness(0, 0, 14, 0) : new Thickness(0);
 
-        // Populate PP + Total SS PP + 2px progress bar
+        // Populate PP + Total SS PP + 3px progress bar
         if (settings.LiveHudShowPp)
         {
             var displayPp = telemetry.IsPlayingOrResults ? telemetry.CurrentPp : telemetry.SsPp;
@@ -241,7 +334,6 @@ public partial class LiveHudWindow : Window
 
             if (isMania)
             {
-                // Standard osu!mania color hierarchy: MAX cyan, 300 gold, 200 sky blue, 100 emerald, 50 zinc, MISS rose
                 GreatLabel.Text = "300";
                 GreatLabel.Foreground = BrushGold;
                 OkLabel.Text = "100";
@@ -299,8 +391,33 @@ public partial class LiveHudWindow : Window
             }
         }
 
+        // Live HUD Pro: Early / Late Hit Error Bar
+        if (settings.LiveHudShowHitError && telemetry.IsPlayingOrResults && telemetry.HitErrors.Length > 0)
+        {
+            HitErrorSection.Visibility = Visibility.Visible;
+            RenderHitErrorBar(telemetry.HitErrors, telemetry.MeanHitErrorMs);
+        }
+        else
+        {
+            HitErrorSection.Visibility = Visibility.Collapsed;
+        }
+
+        // Live HUD Pro: Difficulty Strain Graph
+        if (settings.LiveHudShowStrainGraph && telemetry.StrainPoints.Length >= 4)
+        {
+            StrainSection.Visibility = Visibility.Visible;
+            var progress = telemetry.IsPlayingOrResults ? telemetry.MapProgressRatio : 0.0;
+            RenderStrainGraph(telemetry.StrainPoints, progress);
+        }
+        else
+        {
+            StrainSection.Visibility = Visibility.Collapsed;
+        }
+
         _lastOsuState = osuState;
         _lastPosition = settings.LiveHudPosition;
+        _lastCustomXRatio = settings.LiveHudCustomXRatio;
+        _lastCustomYRatio = settings.LiveHudCustomYRatio;
         _lastMonitorMode = useSecondaryMonitor ? "SecondaryMonitor" : "OsuMonitor";
         _lastOsuHwnd = osuHwnd;
 
@@ -314,7 +431,182 @@ public partial class LiveHudWindow : Window
             UpdateLayout();
         }
 
-        PositionOverOsuIfChanged(osuState, settings.LiveHudPosition, _lastMonitorMode, osuHwnd);
+        PositionOverOsuIfChanged(osuState, settings.LiveHudPosition, settings.LiveHudCustomXRatio, settings.LiveHudCustomYRatio, _lastMonitorMode, osuHwnd);
+    }
+
+    private void RenderHitErrorBar(double[] hitErrors, double meanMs)
+    {
+        const double width = 168.0;
+        const double maxRangeMs = 65.0;
+        const double centerX = width / 2.0;
+
+        HitErrorCanvas.Children.Clear();
+
+        // Track background + timing window zones (perfect ±16ms cyan, good ±40ms green)
+        var track = new System.Windows.Shapes.Rectangle { Width = width, Height = 3, Fill = BrushErrorTrack, RadiusX = 1.5, RadiusY = 1.5 };
+        Canvas.SetTop(track, 4.5);
+        HitErrorCanvas.Children.Add(track);
+
+        var goodW = Math.Min(width, (40.0 / maxRangeMs) * width);
+        var goodBand = new System.Windows.Shapes.Rectangle { Width = goodW, Height = 3, Fill = BrushErrorBandGood, RadiusX = 1.5, RadiusY = 1.5 };
+        Canvas.SetLeft(goodBand, centerX - goodW / 2.0);
+        Canvas.SetTop(goodBand, 4.5);
+        HitErrorCanvas.Children.Add(goodBand);
+
+        var perfW = Math.Min(width, (16.5 / maxRangeMs) * width);
+        var perfBand = new System.Windows.Shapes.Rectangle { Width = perfW, Height = 3, Fill = BrushErrorBandPerfect, RadiusX = 1.5, RadiusY = 1.5 };
+        Canvas.SetLeft(perfBand, centerX - perfW / 2.0);
+        Canvas.SetTop(perfBand, 4.5);
+        HitErrorCanvas.Children.Add(perfBand);
+
+        // Center 0ms white line
+        var centerTick = new System.Windows.Shapes.Rectangle { Width = 1.4, Height = 10, Fill = BrushErrorCenter };
+        Canvas.SetLeft(centerTick, centerX - 0.7);
+        Canvas.SetTop(centerTick, 1);
+        HitErrorCanvas.Children.Add(centerTick);
+
+        // Recent hit ticks (older ticks slightly more transparent)
+        var n = hitErrors.Length;
+        for (var i = 0; i < n; i++)
+        {
+            var err = Math.Clamp(hitErrors[i], -maxRangeMs, maxRangeMs);
+            var px = centerX + (err / maxRangeMs) * (width / 2.0 - 2.0);
+            var brush = Math.Abs(err) <= 16.5 ? BrushCyan : (err < 0 ? BrushEmerald : BrushRose);
+            var tick = new System.Windows.Shapes.Rectangle
+            {
+                Width = 1.6,
+                Height = 7,
+                Fill = brush,
+                Opacity = 0.30 + 0.65 * ((double)(i + 1) / n),
+            };
+            Canvas.SetLeft(tick, px - 0.8);
+            Canvas.SetTop(tick, 2.5);
+            HitErrorCanvas.Children.Add(tick);
+        }
+
+        // Mean offset chevron/dot
+        var meanClamped = Math.Clamp(meanMs, -maxRangeMs, maxRangeMs);
+        var meanX = centerX + (meanClamped / maxRangeMs) * (width / 2.0 - 3.0);
+        var meanMarker = new Ellipse
+        {
+            Width = 5,
+            Height = 5,
+            Fill = Math.Abs(meanMs) <= 3.0 ? BrushWhiteText : (meanMs < 0 ? BrushCyan : BrushRose),
+        };
+        Canvas.SetLeft(meanMarker, meanX - 2.5);
+        Canvas.SetTop(meanMarker, 3.5);
+        HitErrorCanvas.Children.Add(meanMarker);
+
+        // Compact Early / Late text
+        if (Math.Abs(meanMs) < 1.5)
+        {
+            HitErrorSummaryText.Text = $"{meanMs:+0.0;-0.0;0.0}ms";
+            HitErrorSummaryText.Foreground = BrushWhiteText;
+        }
+        else if (meanMs < 0)
+        {
+            HitErrorSummaryText.Text = $"{meanMs:0.0}ms E";
+            HitErrorSummaryText.Foreground = BrushCyan;
+        }
+        else
+        {
+            HitErrorSummaryText.Text = $"+{meanMs:0.0}ms L";
+            HitErrorSummaryText.Foreground = BrushRose;
+        }
+    }
+
+    private void RenderStrainGraph(double[] points, double progressRatio)
+    {
+        const double width = 248.0;
+        const double height = 24.0;
+        var count = points.Length;
+        if (count < 2) return;
+
+        StrainCanvas.Children.Clear();
+
+        var stepX = width / (count - 1);
+        var fullPoly = new PointCollection(count + 2) { new System.Windows.Point(0, height) };
+        for (var i = 0; i < count; i++)
+        {
+            var y = height - Math.Max(1.5, points[i] * (height - 2.0));
+            fullPoly.Add(new System.Windows.Point(i * stepX, y));
+        }
+        fullPoly.Add(new System.Windows.Point(width, height));
+
+        // Upcoming full graph (muted)
+        StrainCanvas.Children.Add(new Polygon
+        {
+            Points = fullPoly,
+            Fill = BrushStrainUpcoming,
+            SnapsToDevicePixels = false,
+        });
+
+        // Played region (bright accent fill clipped to current song progress)
+        var playheadX = Math.Clamp(progressRatio, 0.0, 1.0) * width;
+        if (playheadX >= 1.0)
+        {
+            var played = new Polygon
+            {
+                Points = fullPoly,
+                Fill = _accentSoftBrush,
+                Clip = new RectangleGeometry(new Rect(0, 0, playheadX, height)),
+                SnapsToDevicePixels = false,
+            };
+            StrainCanvas.Children.Add(played);
+
+            var line = new System.Windows.Shapes.Rectangle
+            {
+                Width = 1.5,
+                Height = height,
+                Fill = BrushPlayhead,
+            };
+            Canvas.SetLeft(line, Math.Clamp(playheadX - 0.75, 0, width - 1.5));
+            StrainCanvas.Children.Add(line);
+        }
+    }
+
+    private void OnHudMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_dragUnlocked) return;
+        try
+        {
+            DragMove();
+        }
+        catch
+        {
+            // Ignore if mouse already released
+        }
+    }
+
+    private void OnLockPositionClicked(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (!_dragUnlocked) return;
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        var (targetLeft, targetTop, targetWidth, targetHeight, _) = ResolveTargetBounds(_lastOsuState, _lastMonitorMode);
+
+        double xRatio = _lastCustomXRatio;
+        double yRatio = _lastCustomYRatio;
+
+        if (hwnd != IntPtr.Zero && Win32Interop.GetWindowRect(hwnd, out var rect))
+        {
+            var availW = Math.Max(1, targetWidth - rect.Width);
+            var availH = Math.Max(1, targetHeight - rect.Height);
+            xRatio = Math.Clamp((double)(rect.Left - targetLeft) / availW, 0.0, 1.0);
+            yRatio = Math.Clamp((double)(rect.Top - targetTop) / availH, 0.0, 1.0);
+        }
+
+        _dragUnlocked = false;
+        DragBanner.Visibility = Visibility.Collapsed;
+        ApplyClickThroughStyle(clickThrough: true);
+        _lastPosition = "Custom";
+        _lastCustomXRatio = xRatio;
+        _lastCustomYRatio = yRatio;
+        _lastPosX = int.MinValue;
+
+        DragLockChanged?.Invoke();
+        CustomPositionSaved?.Invoke(Math.Round(xRatio, 4), Math.Round(yRatio, 4));
     }
 
     private void EnsureAccentBrushes(int accentHue)
@@ -325,25 +617,21 @@ public partial class LiveHudWindow : Window
         _cachedAccentHue = accentHue;
         var accent = HslToColor(accentHue, 0.85, 0.64);
         _accentBrush = Freeze(accent);
+        _accentSoftBrush = Freeze(System.Windows.Media.Color.FromArgb(0xB8, accent.R, accent.G, accent.B));
         _accentBorderBrush = Freeze(System.Windows.Media.Color.FromArgb(0x88, accent.R, accent.G, accent.B));
+        _dragBannerBg = Freeze(System.Windows.Media.Color.FromArgb(0x38, accent.R, accent.G, accent.B));
 
         HudCard.BorderBrush = _accentBorderBrush;
         PpUnitText.Foreground = _accentBrush;
         PpProgressFill.Background = _accentBrush;
+        DragBanner.Background = _dragBannerBg;
+        DragBanner.BorderBrush = _accentBorderBrush;
+        LockPositionBtn.Background = _accentBrush;
     }
 
-    private void PositionOverOsuIfChanged(OsuWindowState osuState, string position, string monitorMode, IntPtr osuHwnd)
+    private static (int Left, int Top, int Width, int Height, bool IsSecondary) ResolveTargetBounds(OsuWindowState osuState, string monitorMode)
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == IntPtr.Zero)
-            return;
-
-        var targetLeft = osuState.Left;
-        var targetTop = osuState.Top;
-        var targetWidth = osuState.Width;
-        var targetHeight = osuState.Height;
         var isSecondary = string.Equals(monitorMode, "SecondaryMonitor", StringComparison.OrdinalIgnoreCase);
-
         if (isSecondary)
         {
             var screens = System.Windows.Forms.Screen.AllScreens;
@@ -355,18 +643,36 @@ public partial class LiveHudWindow : Window
                 var secondary = screens.FirstOrDefault(s =>
                     !string.Equals(s.DeviceName, osuScreen.DeviceName, StringComparison.OrdinalIgnoreCase)) ?? screens[0];
 
-                targetLeft = secondary.WorkingArea.Left;
-                targetTop = secondary.WorkingArea.Top;
-                targetWidth = secondary.WorkingArea.Width;
-                targetHeight = secondary.WorkingArea.Height;
+                return (secondary.WorkingArea.Left, secondary.WorkingArea.Top, secondary.WorkingArea.Width, secondary.WorkingArea.Height, true);
             }
         }
+
+        if (osuState.Width >= 400 && osuState.Height >= 300)
+            return (osuState.Left, osuState.Top, osuState.Width, osuState.Height, false);
+
+        var primary = System.Windows.Forms.Screen.PrimaryScreen?.WorkingArea ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
+        return (primary.Left, primary.Top, primary.Width, primary.Height, false);
+    }
+
+    private void PositionOverOsuIfChanged(
+        OsuWindowState osuState,
+        string position,
+        double customXRatio,
+        double customYRatio,
+        string monitorMode,
+        IntPtr osuHwnd)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero)
+            return;
+
+        var (targetLeft, targetTop, targetWidth, targetHeight, isSecondary) = ResolveTargetBounds(osuState, monitorMode);
 
         var dpi = Win32Interop.GetDpiForWindow(hwnd);
         var scale = dpi > 0 ? dpi / 96.0 : 1.0;
 
-        var w = ActualWidth > 0 ? ActualWidth : (DesiredSize.Width > 0 ? DesiredSize.Width : 240);
-        var h = ActualHeight > 0 ? ActualHeight : (DesiredSize.Height > 0 ? DesiredSize.Height : 72);
+        var w = ActualWidth > 0 ? ActualWidth : (DesiredSize.Width > 0 ? DesiredSize.Width : 260);
+        var h = ActualHeight > 0 ? ActualHeight : (DesiredSize.Height > 0 ? DesiredSize.Height : 84);
         var pxW = (int)Math.Round(w * scale);
         var pxH = (int)Math.Round(h * scale);
         var marginX = (int)Math.Round(22 * scale);
@@ -386,6 +692,10 @@ public partial class LiveHudWindow : Window
             case "BottomLeft":
                 x = targetLeft + marginX;
                 y = targetTop + targetHeight - pxH - marginY;
+                break;
+            case "Custom":
+                x = targetLeft + (int)Math.Round(Math.Clamp(customXRatio, 0.0, 1.0) * Math.Max(0, targetWidth - pxW));
+                y = targetTop + (int)Math.Round(Math.Clamp(customYRatio, 0.0, 1.0) * Math.Max(0, targetHeight - pxH));
                 break;
             default:
                 x = targetLeft + targetWidth - pxW - marginX;

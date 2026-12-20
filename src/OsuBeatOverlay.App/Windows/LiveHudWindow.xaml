@@ -15,13 +15,46 @@
             BorderBrush="#80FF66AB"
             BorderThickness="1.2"
             CornerRadius="12"
-            SnapsToDevicePixels="True">
+            SnapsToDevicePixels="True"
+            MouseLeftButtonDown="OnHudMouseLeftButtonDown">
         <!-- Subtle inner specular rim -->
         <Border BorderBrush="#1CFFFFFF"
                 BorderThickness="1"
                 CornerRadius="11"
                 Padding="13,8">
             <StackPanel>
+                <!-- Interactive Drag-Unlock Header (only visible when user unlocks HUD positioning) -->
+                <Border x:Name="DragBanner"
+                        Visibility="Collapsed"
+                        Background="#38FF66AB"
+                        BorderBrush="#AAFF66AB"
+                        BorderThickness="1"
+                        CornerRadius="7"
+                        Padding="8,4"
+                        Margin="0,0,0,7"
+                        Cursor="SizeAll">
+                    <DockPanel LastChildFill="True">
+                        <Button x:Name="LockPositionBtn"
+                                DockPanel.Dock="Right"
+                                Content="🔒 Khóa"
+                                Click="OnLockPositionClicked"
+                                Cursor="Hand"
+                                Background="#FFFF66AB"
+                                Foreground="#FF140D12"
+                                BorderThickness="0"
+                                FontSize="10"
+                                FontWeight="ExtraBold"
+                                Padding="8,2"
+                                Margin="8,0,0,0" />
+                        <TextBlock x:Name="DragHintText"
+                                   Text="✋ Kéo thả HUD tới vị trí bất kỳ"
+                                   Foreground="White"
+                                   FontSize="10"
+                                   FontWeight="Bold"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
+
                 <!-- Top compact meta row: Star Rating + KeyCount + Active Mods + Acc/UR -->
                 <DockPanel x:Name="MetaTopRow" Margin="0,0,0,5" LastChildFill="False">
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
@@ -112,7 +145,7 @@
                                        Typography.NumeralAlignment="Tabular" />
                         </StackPanel>
 
-                        <!-- 2px Live PP / SS PP progress bar -->
+                        <!-- 3px Live PP / SS PP progress bar -->
                         <Grid Height="3" Margin="0,3,0,3">
                             <Border Background="#26FFFFFF" CornerRadius="1.5" />
                             <Border x:Name="PpProgressFill"
@@ -210,6 +243,52 @@
                                    Typography.NumeralAlignment="Tabular" />
                     </StackPanel>
                 </StackPanel>
+
+                <!-- Live HUD Pro: Compact Early / Late Hit Error Bar -->
+                <Grid x:Name="HitErrorSection" Margin="0,6,0,0" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="EARLY"
+                               Grid.Column="0"
+                               Foreground="#AA60D5FF"
+                               FontSize="8"
+                               FontWeight="ExtraBold"
+                               VerticalAlignment="Center"
+                               Margin="0,0,6,0" />
+                    <Canvas x:Name="HitErrorCanvas"
+                            Grid.Column="1"
+                            Height="12"
+                            Width="168"
+                            ClipToBounds="True"
+                            VerticalAlignment="Center" />
+                    <TextBlock x:Name="HitErrorSummaryText"
+                               Grid.Column="2"
+                               Text="0.0ms"
+                               Foreground="#FFD8C8D4"
+                               FontSize="8.5"
+                               FontWeight="Bold"
+                               VerticalAlignment="Center"
+                               Margin="6,0,0,0"
+                               MinWidth="48"
+                               TextAlignment="Right"
+                               Typography.NumeralAlignment="Tabular" />
+                </Grid>
+
+                <!-- Live HUD Pro: Compact Difficulty Strain Graph with live playhead -->
+                <Border x:Name="StrainSection"
+                        Margin="0,6,0,0"
+                        Background="#1AFFFFFF"
+                        CornerRadius="6"
+                        Padding="2,2"
+                        Visibility="Collapsed">
+                    <Canvas x:Name="StrainCanvas"
+                            Height="24"
+                            Width="248"
+                            ClipToBounds="True" />
+                </Border>
             </StackPanel>
         </Border>
     </Border>

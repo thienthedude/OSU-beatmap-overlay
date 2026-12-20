@@ -36,27 +36,37 @@ public partial class ClipboardToastWindow : Window
         Win32Interop.ApplyExtendedStyle(hwnd, Win32Interop.WS_EX_TOOLWINDOW | Win32Interop.WS_EX_NOACTIVATE);
     }
 
-    public void ShowBeatmap(BeatmapsetItem item, OsuWindowState osuState, string language, int accentHue = 333)
+    public void ShowBeatmap(
+        BeatmapsetItem item,
+        OsuWindowState osuState,
+        string language,
+        int accentHue = 333,
+        bool isMultiplayerMissing = false)
     {
         _currentItem = item;
         var isEn = string.Equals(language, "en", StringComparison.OrdinalIgnoreCase);
 
-        // Apply dynamic Accent Hue
-        var accent = LiveHudWindow.HslToColor(accentHue, 0.85, 0.64);
-        var bg = LiveHudWindow.HslToColor(accentHue, 0.16, 0.10);
+        // Apply dynamic Accent Hue (use vibrant cyan-indigo tint for Multiplayer missing map alerts)
+        var effectiveHue = isMultiplayerMissing ? 196 : accentHue;
+        var accent = LiveHudWindow.HslToColor(effectiveHue, 0.85, 0.64);
+        var bg = LiveHudWindow.HslToColor(effectiveHue, 0.16, 0.10);
         ToastCard.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0xF5, bg.R, bg.G, bg.B));
         ToastCard.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0xCC, accent.R, accent.G, accent.B));
         HeaderLabel.Foreground = new SolidColorBrush(accent);
         DownloadButton.Background = new SolidColorBrush(accent);
         CountdownBar.Fill = new SolidColorBrush(accent);
 
-        HeaderLabel.Text = isEn ? "osu! beatmap link detected" : "Phát hiện link beatmap osu!";
+        HeaderLabel.Text = isMultiplayerMissing
+            ? (isEn ? "Multiplayer · Missing Beatmap" : "Phòng Multi · Thiếu beatmap")
+            : (isEn ? "osu! beatmap link detected" : "Phát hiện link beatmap osu!");
         TitleText.Text = $"{item.Artist} - {item.Title}";
         SubtitleText.Text = isEn
             ? $"by {item.Creator} · {item.Beatmaps.Count} diffs" + (item.Owned ? " · Owned" : "")
             : $"Mapper: {item.Creator} · {item.Beatmaps.Count} diffs" + (item.Owned ? " · Đã có" : "");
         InspectButton.Content = isEn ? "Inspect" : "Chi tiết";
-        DownloadButton.Content = isEn ? "Download" : "Tải ngay";
+        DownloadButton.Content = isMultiplayerMissing
+            ? (isEn ? "Download & Import" : "Tải & nạp ngay")
+            : (isEn ? "Download" : "Tải ngay");
 
         if (item.MaxStars > 0)
         {

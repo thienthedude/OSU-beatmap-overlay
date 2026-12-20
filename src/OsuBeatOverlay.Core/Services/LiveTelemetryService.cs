@@ -8,6 +8,9 @@ namespace OsuBeatOverlay.Core.Services;
 public sealed class LiveTelemetryService : IDisposable
 {
     private readonly object _lock = new();
+    private static readonly object StrainCacheLock = new();
+    private static string _cachedStrainKey = string.Empty;
+    private static double[] _cachedStrainPoints = [];
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
     private bool _enabled;
@@ -264,18 +267,77 @@ public sealed class LiveTelemetryService : IDisposable
 
         double liveStars = 0, totalStars = 0;
         int keyCount = 0;
-        if (root.TryGetProperty("beatmap", out var bmStatsParent) && bmStatsParent.ValueKind == JsonValueKind.Object &&
-            bmStatsParent.TryGetProperty("stats", out var bmStatsEl) && bmStatsEl.ValueKind == JsonValueKind.Object)
+        long beatmapsetId = 0, beatmapId = 0;
+        string beatmapChecksum = string.Empty, beatmapTitle = string.Empty, beatmapArtist = string.Empty,
+            beatmapVersion = string.Empty, beatmapMapper = string.Empty;
+        int mapCurrentMs = 0, mapLengthMs = 0;
+        double mapProgressRatio = 0;
+
+        if (root.TryGetProperty("beatmap", out var bmParent) && bmParent.ValueKind == JsonValueKind.Object)
         {
-            if (bmStatsEl.TryGetProperty("stars", out var starsEl) && starsEl.ValueKind == JsonValueKind.Object)
+            beatmapsetId = GetLong(bmParent, "set");
+            beatmapId = GetLong(bmParent, "id");
+            beatmapChecksum = GetString(bmParent, "checksum");
+            beatmapTitle = GetString(bmParent, "title");
+            beatmapArtist = GetString(bmParent, "artist");
+            beatmapVersion = GetString(bmParent, "version");
+            beatmapMapper = GetString(bmParent, "mapper");
+
+            if (bmParent.TryGetProperty("time", out var timeEl) && timeEl.ValueKind == JsonValueKind.Object)
             {
-                liveStars = GetDouble(starsEl, "live");
-                totalStars = GetDouble(starsEl, "total");
+                mapCurrentMs = GetInt(timeEl, "live");
+                var firstObj = GetInt(timeEl, "firstObject");
+                var lastObj = GetInt(timeEl, "lastObject");
+                var mp3Len = GetInt(timeEl, "mp3Length");
+                mapLengthMs = lastObj > firstObj ? lastObj : mp3Len;
+                if (mapLengthMs > 0)
+                {
+                    var span = Math.Max(1, mapLengthMs - Math.Max(0, firstObj));
+                    mapProgressRatio = Math.Clamp((double)(mapCurrentMs - Math.Max(0, firstObj)) / span, 0.0, 1.0);
+                }
             }
-            if (modeInt == 3 && bmStatsEl.TryGetProperty("cs", out var csEl) && csEl.ValueKind == JsonValueKind.Object)
+
+            if (bmParent.TryGetProperty("stats", out var bmStatsEl) && bmStatsEl.ValueKind == JsonValueKind.Object)
             {
-                keyCount = (int)Math.Round(GetDouble(csEl, "converted", "original"));
+                if (bmStatsEl.TryGetProperty("stars", out var starsEl) && starsEl.ValueKind == JsonValueKind.Object)
+                {
+                    liveStars = GetDouble(starsEl, "live");
+                    totalStars = GetDouble(starsEl, "total");
+                }
+                if (modeInt == 3 && bmStatsEl.TryGetProperty("cs", out var csEl) && csEl.ValueKind == JsonValueKind.Object)
+                {
+                    keyCount = (int)Math.Round(GetDouble(csEl, "converted", "original"));
+                }
             }
+        }
+
+        // Parse and cache normalized 48-point difficulty strain graph from tosu performance.graph
+        var strainPoints = ParseStrainPointsCached(root, beatmapChecksum, totalStars);
+
+        // Parse Early / Late hit error array (last 32 hits in ms)
+        var (hitErrors, meanHitErrorMs) = ParseHitErrors(playEl);
+
+        // Parse score, fail flag, grade, and profile snapshot (for Session Tracker)
+        var isFailed = playEl.TryGetProperty("failed", out var failedEl) && failedEl.ValueKind == JsonValueKind.True;
+        var score = GetLong(activeScoreEl, "score");
+        var grade = string.Empty;
+        if (activeScoreEl.TryGetProperty("rank", out var rankEl))
+        {
+            grade = rankEl.ValueKind == JsonValueKind.Object
+                ? GetString(rankEl, "current")
+                : (rankEl.ValueKind == JsonValueKind.String ? (rankEl.GetString() ?? string.Empty) : string.Empty);
+        }
+
+        string profileName = string.Empty;
+        double profilePp = 0;
+        int profileGlobalRank = 0, profileModeInt = modeInt;
+        if (root.TryGetProperty("profile", out var profEl) && profEl.ValueKind == JsonValueKind.Object)
+        {
+            profileName = GetString(profEl, "name");
+            profilePp = GetDouble(profEl, "pp");
+            profileGlobalRank = GetInt(profEl, "globalRank");
+            if (TryReadModeNumber(profEl, out var pm))
+                profileModeInt = pm;
         }
 
         var activeMods = string.Empty;
@@ -335,6 +397,26 @@ public sealed class LiveTelemetryService : IDisposable
             GameState = stateNum,
             ModeInt = modeInt,
             OsuFullscreen = osuFullscreen,
+            BeatmapsetId = beatmapsetId,
+            BeatmapId = beatmapId,
+            BeatmapChecksum = beatmapChecksum,
+            BeatmapTitle = beatmapTitle,
+            BeatmapArtist = beatmapArtist,
+            BeatmapVersion = beatmapVersion,
+            BeatmapMapper = beatmapMapper,
+            MapCurrentMs = mapCurrentMs,
+            MapLengthMs = mapLengthMs,
+            MapProgressRatio = Math.Round(mapProgressRatio, 4),
+            StrainPoints = strainPoints,
+            HitErrors = hitErrors,
+            MeanHitErrorMs = Math.Round(meanHitErrorMs, 1),
+            IsFailed = isFailed,
+            Score = score,
+            Grade = grade,
+            ProfileName = profileName,
+            ProfilePp = Math.Round(profilePp, 1),
+            ProfileGlobalRank = profileGlobalRank,
+            ProfileModeInt = profileModeInt,
             LiveStars = Math.Round(liveStars > 0 ? liveStars : totalStars, 2),
             TotalStars = Math.Round(totalStars > 0 ? totalStars : liveStars, 2),
             ActiveMods = activeMods,
@@ -509,6 +591,129 @@ public sealed class LiveTelemetryService : IDisposable
             CountMiss = miss,
             SliderBreaks = sb,
         };
+    }
+
+    private static double[] ParseStrainPointsCached(JsonElement root, string checksum, double totalStars)
+    {
+        if (!root.TryGetProperty("performance", out var perfEl) || perfEl.ValueKind != JsonValueKind.Object ||
+            !perfEl.TryGetProperty("graph", out var graphEl) || graphEl.ValueKind != JsonValueKind.Object ||
+            !graphEl.TryGetProperty("series", out var seriesEl) || seriesEl.ValueKind != JsonValueKind.Array ||
+            seriesEl.GetArrayLength() == 0)
+        {
+            return [];
+        }
+
+        // Sum all non-negative strain series (e.g. aim+speed or strains) into one clean profile
+        var firstSeries = seriesEl[0];
+        if (!firstSeries.TryGetProperty("data", out var firstData) || firstData.ValueKind != JsonValueKind.Array)
+            return [];
+
+        var rawLen = firstData.GetArrayLength();
+        if (rawLen < 4)
+            return [];
+
+        var cacheKey = $"{checksum}:{rawLen}:{Math.Round(totalStars, 2)}";
+        lock (StrainCacheLock)
+        {
+            if (string.Equals(_cachedStrainKey, cacheKey, StringComparison.Ordinal) && _cachedStrainPoints.Length > 0)
+                return _cachedStrainPoints;
+        }
+
+        var combined = new double[rawLen];
+        foreach (var s in seriesEl.EnumerateArray())
+        {
+            if (!s.TryGetProperty("data", out var dArr) || dArr.ValueKind != JsonValueKind.Array)
+                continue;
+
+            var idx = 0;
+            foreach (var item in dArr.EnumerateArray())
+            {
+                if (idx >= rawLen) break;
+                if (item.ValueKind == JsonValueKind.Number && item.TryGetDouble(out var v) && v > 0)
+                    combined[idx] += v;
+                idx++;
+            }
+        }
+
+        // Downsample into 48 crisp buckets using peak-weighted average so spikes stay visible
+        const int targetBuckets = 48;
+        var buckets = new double[targetBuckets];
+        double maxVal = 0.001;
+
+        for (var b = 0; b < targetBuckets; b++)
+        {
+            var start = (int)Math.Floor((double)b * rawLen / targetBuckets);
+            var end = (int)Math.Ceiling((double)(b + 1) * rawLen / targetBuckets);
+            end = Math.Clamp(end, start + 1, rawLen);
+
+            double sum = 0;
+            double peak = 0;
+            var count = 0;
+            for (var i = start; i < end; i++)
+            {
+                var v = combined[i];
+                sum += v;
+                if (v > peak) peak = v;
+                count++;
+            }
+
+            var val = count > 0 ? (sum / count * 0.45 + peak * 0.55) : 0;
+            buckets[b] = val;
+            if (val > maxVal) maxVal = val;
+        }
+
+        for (var b = 0; b < targetBuckets; b++)
+        {
+            buckets[b] = Math.Round(Math.Clamp(buckets[b] / maxVal, 0.0, 1.0), 3);
+        }
+
+        lock (StrainCacheLock)
+        {
+            _cachedStrainKey = cacheKey;
+            _cachedStrainPoints = buckets;
+        }
+
+        return buckets;
+    }
+
+    private static (double[] Errors, double MeanMs) ParseHitErrors(JsonElement playEl)
+    {
+        if (!playEl.TryGetProperty("hitErrorArray", out var arrEl) || arrEl.ValueKind != JsonValueKind.Array)
+            return ([], 0);
+
+        var total = arrEl.GetArrayLength();
+        if (total == 0)
+            return ([], 0);
+
+        const int maxKeep = 32;
+        var start = Math.Max(0, total - maxKeep);
+        var list = new List<double>(Math.Min(total, maxKeep));
+        double sum = 0;
+
+        for (var i = start; i < total; i++)
+        {
+            var item = arrEl[i];
+            if (item.ValueKind == JsonValueKind.Number && item.TryGetDouble(out var v) && Math.Abs(v) <= 250)
+            {
+                list.Add(Math.Round(v, 1));
+                sum += v;
+            }
+        }
+
+        return list.Count > 0 ? (list.ToArray(), sum / list.Count) : ([], 0);
+    }
+
+    private static long GetLong(JsonElement el, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            if (el.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number)
+            {
+                if (v.TryGetInt64(out var l)) return l;
+                if (v.TryGetDouble(out var d)) return (long)Math.Round(d);
+            }
+        }
+        return 0;
     }
 
     private static int GetInt(JsonElement el, params string[] names)

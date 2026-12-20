@@ -8,7 +8,10 @@ import type {
   InitState,
   LocalRecentPlayItem,
   ProfileBundle,
+  RecommendationRequest,
+  RecommendationResult,
   SessionPlayItem,
+  SessionSummary,
 } from '../types/api';
 
 declare global {
@@ -123,16 +126,23 @@ class HostBridgeClient {
           osuUsername: '',
           profileMode: 'auto',
           liveHudEnabled: true,
+          liveHudToggleHotkey: 'Alt+H',
           liveHudShowPp: true,
           liveHudShowHits: true,
+          liveHudShowStrainGraph: true,
+          liveHudShowHitError: true,
           liveHudShowInMenu: false,
           liveHudPosition: 'BottomRight',
+          liveHudCustomXRatio: 0.78,
+          liveHudCustomYRatio: 0.82,
           liveHudMonitor: 'OsuMonitor',
           liveHudOpacity: 0.9,
           telemetryEndpoint: 'http://127.0.0.1:24050',
           autoManageTosu: true,
           tosuExecutablePath: '',
           tosuIngameOverlayEnabled: false,
+          multiplayerMode: 'Toast',
+          dailyPpGoal: 25,
         },
         status: {
           osuRunning: false,
@@ -184,6 +194,43 @@ class HostBridgeClient {
 
   public lookupBeatmap(beatmapsetId?: number, beatmapId?: number) {
     return this.call<BeatmapsetItem | null>('beatmaps.lookup', { beatmapsetId, beatmapId });
+  }
+
+  public getRecommendations(req: RecommendationRequest) {
+    return this.call<RecommendationResult>('recommendations.get', req);
+  }
+
+  public getSessionSummary() {
+    return this.call<SessionSummary>('session.getSummary');
+  }
+
+  public resetSession() {
+    return this.call<SessionSummary>('session.reset');
+  }
+
+  public setDailyPpGoal(goal: number) {
+    return this.call<{ settings: AppSettings; sessionSummary: SessionSummary }>('session.setGoal', { goal });
+  }
+
+  public enqueueBatchDownload(
+    items: Array<{
+      beatmapsetId: number;
+      title: string;
+      artist: string;
+      creator: string;
+      coverUrl: string;
+      noVideo?: boolean;
+    }>,
+  ) {
+    return this.call<DownloadTaskItem[]>('downloads.enqueueBatch', items);
+  }
+
+  public setHudDragUnlock(unlocked: boolean) {
+    return this.call<{ unlocked: boolean; status: HostStatus }>('hud.setDragUnlock', { unlocked });
+  }
+
+  public toggleHudQuickVisibility() {
+    return this.call<{ status: HostStatus }>('hud.toggleQuickVisibility');
   }
 
   public getProfile(username?: string, mode?: string) {

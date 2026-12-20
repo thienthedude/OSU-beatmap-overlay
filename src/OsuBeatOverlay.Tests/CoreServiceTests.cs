@@ -734,6 +734,218 @@ public sealed class CoreServiceTests
     }
 
     [Fact]
+    public void LiveTelemetryService_ParsesStrainGraphHitErrorsAndProfileSnapshot()
+    {
+        const string json = """
+        {
+          "state": { "number": 2, "name": "play" },
+          "profile": { "name": "Player9K", "pp": 9296.5, "globalRank": 9520, "mode": { "number": 3, "name": "mania" } },
+          "beatmap": {
+            "id": 5088628,
+            "set": 2312406,
+            "checksum": "abc123456",
+            "title": "Midnight Reflection",
+            "artist": "NOMELON NOLEMON",
+            "version": "OMEGA",
+            "time": { "live": 100000, "firstObject": 0, "lastObject": 200000, "mp3Length": 205000 },
+            "stats": { "stars": { "live": 5.5, "total": 5.87 }, "cs": { "original": 4, "converted": 4 } }
+          },
+          "play": {
+            "mode": { "number": 3, "name": "mania" },
+            "failed": false,
+            "score": 812000,
+            "accuracy": 97.5,
+            "hitErrorArray": [-12, -8, -4, 2, -6],
+            "rank": { "current": "S" },
+            "hits": { "geki": 400, "300": 100, "katu": 10, "100": 2, "50": 0, "0": 1 },
+            "pp": { "current": 280.4, "fc": 350.0 }
+          },
+          "performance": {
+            "accuracy": { "100": 407.6 },
+            "graph": {
+              "series": [{ "name": "strains", "data": [1, 4, 8, 12, 20, 15, 30, 18, 10, 5] }]
+            }
+          }
+        }
+        """;
+
+        var t = LiveTelemetryService.ParseTelemetryJson(json, "tosu v2");
+        Assert.NotNull(t);
+        Assert.Equal(2312406, t!.BeatmapsetId);
+        Assert.Equal(5088628, t.BeatmapId);
+        Assert.Equal("Midnight Reflection", t.BeatmapTitle);
+        Assert.InRange(t.MapProgressRatio, 0.49, 0.51);
+        Assert.Equal(48, t.StrainPoints.Length);
+        Assert.Contains(t.StrainPoints, v => v > 0.8);
+        Assert.Equal(5, t.HitErrors.Length);
+        Assert.Equal(-5.6, t.MeanHitErrorMs);
+        Assert.Equal("Player9K", t.ProfileName);
+        Assert.Equal(9296.5, t.ProfilePp);
+        Assert.Equal(9520, t.ProfileGlobalRank);
+        Assert.Equal("S", t.Grade);
+    }
+
+    [Fact]
+    public void SessionTrackerService_TracksPassRetryPpDeltaAndBestPlay()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"OsuSessionTest_{Guid.NewGuid():N}.json");
+        try
+        {
+            var tracker = new SessionTrackerService(tempFile, initialDailyPpGoal: 30);
+
+            // Baseline profile snapshot
+            tracker.OnTelemetry(new LiveGameplayTelemetry
+            {
+                Connected = true,
+                GameState = 5,
+                ProfileName = "Tester",
+                ProfilePp = 5000.0,
+                ProfileGlobalRank = 20000,
+                ProfileModeInt = 3,
+            });
+
+            // Enter gameplay then reach Results Screen (PASS)
+            tracker.OnTelemetry(new LiveGameplayTelemetry
+            {
+                Connected = true,
+                GameState = 2,
+                ModeInt = 3,
+                BeatmapsetId = 1001,
+                BeatmapId = 2001,
+                BeatmapTitle = "Test Song",
+                BeatmapVersion = "4K Hard",
+                TotalStars = 5.4,
+                KeyCount = 4,
+                MapCurrentMs = 15000,
+                CurrentPp = 240.0,
+                Accuracy = 98.2,
+                Count300 = 200,
+            });
+            tracker.OnTelemetry(new LiveGameplayTelemetry
+            {
+                Connected = true,
+                GameState = 7,
+                ModeInt = 3,
+                BeatmapsetId = 1001,
+                BeatmapId = 2001,
+                BeatmapTitle = "Test Song",
+                BeatmapVersion = "4K Hard",
+                TotalStars = 5.4,
+                Score = 950000,
+                CurrentPp = 256.5,
+                Accuracy = 98.5,
+                Grade = "S",
+                CountGeki = 500,
+                Count300 = 150,
+                ProfileName = "Tester",
+                ProfilePp = 5018.5,
+                ProfileGlobalRank = 19720,
+                ProfileModeInt = 3,
+            });
+
+            var snap = tracker.GetSnapshot();
+            Assert.Equal(1, snap.TotalPlays);
+            Assert.Equal(1, snap.PassCount);
+            Assert.Equal(18.5, snap.PpDelta);
+            Assert.Equal(280, snap.RankDelta);
+            Assert.NotNull(snap.BestPlay);
+            Assert.Equal(256.5, snap.BestPlay!.Pp);
+            Assert.Equal("S", snap.BestPlay.Grade);
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
+    public void MultiplayerWatcherService_DetectsMissingMapOnceAndSkipsOwned()
+    {
+        var watcher = new MultiplayerWatcherService();
+        var detected = new List<(long SetId, long BmId)>();
+        watcher.MissingBeatmapDetected += (s, b) => detected.Add((s, b));
+
+        var owned = new HashSet<long> { 111 };
+
+        // Owned map in lobby -> ignored
+        watcher.OnTelemetry(
+            new LiveGameplayTelemetry { Connected = true, GameState = 12, BeatmapsetId = 111, BeatmapId = 1110 },
+            "Toast",
+            id => owned.Contains(id),
+            _ => false);
+        Assert.Empty(detected);
+
+        // Missing map in lobby -> detected once
+        watcher.OnTelemetry(
+            new LiveGameplayTelemetry { Connected = true, GameState = 12, BeatmapsetId = 222, BeatmapId = 2220 },
+            "Toast",
+            id => owned.Contains(id),
+            _ => false);
+        watcher.OnTelemetry(
+            new LiveGameplayTelemetry { Connected = true, GameState = 12, BeatmapsetId = 222, BeatmapId = 2220 },
+            "Toast",
+            id => owned.Contains(id),
+            _ => false);
+
+        Assert.Single(detected);
+        Assert.Equal((222L, 2220L), detected[0]);
+    }
+
+    [Fact]
+    public void MapRecommenderService_ComputesSkillDnaAndRanksUnownedCandidates()
+    {
+        var topPlays = new List<OsuScoreItem>
+        {
+            new() { DifficultyRating = 6.0, Bpm = 175, Pp = 380 },
+            new() { DifficultyRating = 6.2, Bpm = 185, Pp = 400 },
+            new() { DifficultyRating = 6.4, Bpm = 195, Pp = 420 },
+        };
+
+        var farmDna = MapRecommenderService.BuildSkillDna("Tester", "mania", "farm", topPlays, keyCountFilter: 4);
+        Assert.Equal(3, farmDna.ModeInt);
+        Assert.Equal(6.2, farmDna.ComfortStars);
+        Assert.Equal(400, farmDna.TargetPp);
+        Assert.True(farmDna.MinTargetStars < 6.2 && farmDna.MaxTargetStars > 6.2);
+
+        var pushDna = MapRecommenderService.BuildSkillDna("Tester", "mania", "push", topPlays, keyCountFilter: 4);
+        Assert.True(pushDna.MinTargetStars > farmDna.ComfortStars);
+
+        var candidates = new List<BeatmapsetItem>
+        {
+            new()
+            {
+                Id = 9001,
+                Title = "Owned Map",
+                Owned = true,
+                Bpm = 180,
+                Beatmaps = [new BeatmapDifficulty { Id = 1, ModeInt = 3, DifficultyRating = 6.2, Cs = 4, Od = 8, CountCircles = 900, TotalLength = 150 }],
+            },
+            new()
+            {
+                Id = 9002,
+                Title = "Great 4K Farm",
+                Owned = false,
+                Bpm = 185,
+                FavouriteCount = 500,
+                Beatmaps = [new BeatmapDifficulty { Id = 2, Version = "4K Insane", ModeInt = 3, DifficultyRating = 6.25, Cs = 4, Od = 8, CountCircles = 900, TotalLength = 150 }],
+            },
+            new()
+            {
+                Id = 9003,
+                Title = "Wrong Key Count 7K",
+                Owned = false,
+                Bpm = 185,
+                Beatmaps = [new BeatmapDifficulty { Id = 3, Version = "7K", ModeInt = 3, DifficultyRating = 6.25, Cs = 7, Od = 8, CountCircles = 900, TotalLength = 150 }],
+            },
+        };
+
+        var ranked = MapRecommenderService.ScoreAndRankCandidates(candidates, farmDna, "farm", keyCountFilter: 4, id => id == 9001);
+        Assert.Single(ranked);
+        Assert.Equal(9002, ranked[0].Beatmapset.Id);
+        Assert.Contains("4K", ranked[0].MatchReason);
+    }
+
+    [Fact]
     public void LiveTelemetryService_ParsesTosuV2SongSelectAndResultsMode()
     {
         // Real tosu v4.27.0 Song Select payload: play.mode.number resets to 0 while settings.mode & beatmap.mode are 3 (mania)

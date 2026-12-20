@@ -6,13 +6,16 @@ import {
   ExternalLink,
   FolderOpen,
   Keyboard,
+  Lock,
   Monitor,
+  Move,
   Palette,
   RefreshCw,
   RotateCcw,
   Save,
   Settings2,
   ShieldAlert,
+  Users,
   X,
 } from 'lucide-react';
 import type { AppSettings, HostStatus } from '../types/api';
@@ -82,6 +85,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
   const [recordingHotkey, setRecordingHotkey] = useState(false);
+  const [recordingHudHotkey, setRecordingHudHotkey] = useState(false);
   const [heldMods, setHeldMods] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -89,6 +93,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (open) {
       setDraft(settings);
       setRecordingHotkey(false);
+      setRecordingHudHotkey(false);
       setHeldMods([]);
     }
   }, [open, settings]);
@@ -136,6 +141,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setDraft((prev) => ({ ...prev, hotkey: [...mods, keyName].join('+') }));
     setRecordingHotkey(false);
     setHeldMods([]);
+  };
+
+  const handleHudHotkeyKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (!recordingHudHotkey) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (e.key === 'Escape') {
+      setRecordingHudHotkey(false);
+      setHeldMods([]);
+      return;
+    }
+
+    const mods: string[] = [];
+    if (e.ctrlKey) mods.push('Ctrl');
+    if (e.altKey) mods.push('Alt');
+    if (e.shiftKey) mods.push('Shift');
+
+    if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) {
+      setHeldMods(mods);
+      return;
+    }
+
+    let keyName = e.key;
+    if (keyName === ' ') keyName = 'Space';
+    else if (keyName.length === 1) keyName = keyName.toUpperCase();
+
+    const isFnOrNav =
+      /^F([1-9]|1[0-2])$/.test(keyName) ||
+      ['Insert', 'Home', 'End', 'PageUp', 'PageDown'].includes(keyName);
+    if (mods.length === 0 && !isFnOrNav) return;
+
+    setDraft((prev) => ({ ...prev, liveHudToggleHotkey: [...mods, keyName].join('+') }));
+    setRecordingHudHotkey(false);
+    setHeldMods([]);
+  };
+
+  const handleToggleHudDragUnlock = async () => {
+    const nextUnlocked = !status.liveHudDragUnlocked;
+    // Persist current HUD toggles before unlocking drag so user sees accurate HUD size
+    await onSave(draft);
+    const res = await hostBridge.setHudDragUnlock(nextUnlocked);
+    if (res?.status) {
+      onLibraryRefreshed(null, res.status);
+    }
+    if (nextUnlocked) {
+      onClose();
+    }
   };
 
   const handleBrowseOsuFolder = async () => {
@@ -499,10 +552,104 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       label={t.hudShowHitsLabel}
                     />
                     <PillToggle
+                      checked={draft.liveHudShowStrainGraph}
+                      onChange={(v) => setDraft((p) => ({ ...p, liveHudShowStrainGraph: v }))}
+                      label={t.hudShowStrainLabel}
+                    />
+                    <PillToggle
+                      checked={draft.liveHudShowHitError}
+                      onChange={(v) => setDraft((p) => ({ ...p, liveHudShowHitError: v }))}
+                      label={t.hudShowHitErrorLabel}
+                    />
+                    <PillToggle
                       checked={draft.liveHudShowInMenu}
                       onChange={(v) => setDraft((p) => ({ ...p, liveHudShowInMenu: v }))}
                       label={t.hudShowInMenuLabel}
                     />
+
+                    {/* Quick Toggle Live HUD Hotkey (Alt+H) */}
+                    <div className="rounded-xl bg-osu-bg/65 border border-white/10 p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="font-bold text-white/90">{t.hudToggleHotkeyLabel}</label>
+                        <button
+                          type="button"
+                          onClick={() => setDraft((p) => ({ ...p, liveHudToggleHotkey: 'Alt+H' }))}
+                          className="inline-flex items-center gap-1 text-[10.5px] text-white/50 hover:text-white shrink-0"
+                        >
+                          <RotateCcw className="w-3 h-3" /> Reset
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRecordingHudHotkey(true);
+                            setHeldMods([]);
+                          }}
+                          onBlur={() => {
+                            setRecordingHudHotkey(false);
+                            setHeldMods([]);
+                          }}
+                          onKeyDown={handleHudHotkeyKeyDown}
+                          onKeyUp={() => setHeldMods([])}
+                          className={`flex-1 flex items-center justify-between px-3 py-2 rounded-lg border transition-all ${
+                            recordingHudHotkey
+                              ? 'bg-osu-accentDim border-osu-accent text-osu-accent ring-2 ring-osu-accent/30'
+                              : 'bg-osu-surface border-white/12 text-white hover:border-osu-accent/60'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {recordingHudHotkey ? (
+                              heldMods.length > 0 ? (
+                                <>
+                                  {heldMods.map((k) => (
+                                    <kbd
+                                      key={k}
+                                      className="px-1.5 py-0.5 rounded bg-osu-accent text-osu-bgDeep font-mono font-bold text-[11px]"
+                                    >
+                                      {k}
+                                    </kbd>
+                                  ))}
+                                  <span className="animate-pulse">+ ...</span>
+                                </>
+                              ) : (
+                                <span className="font-semibold animate-pulse">{t.hotkeyPressPrompt}</span>
+                              )
+                            ) : (
+                              (draft.liveHudToggleHotkey || 'Alt+H').split('+').map((k, idx) => (
+                                <React.Fragment key={`${k}-${idx}`}>
+                                  {idx > 0 && <span className="text-white/40">+</span>}
+                                  <kbd className="px-2 py-0.5 rounded bg-osu-bg border border-white/20 border-b-2 text-[11px] font-mono font-bold text-white">
+                                    {k}
+                                  </kbd>
+                                </React.Fragment>
+                              ))
+                            )}
+                          </div>
+                          <Keyboard className="w-4 h-4 opacity-70 shrink-0" />
+                        </button>
+
+                        {status.liveHudQuickHidden && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await hostBridge.toggleHudQuickVisibility();
+                              if (res?.status) onLibraryRefreshed(null, res.status);
+                            }}
+                            className="px-2.5 py-2 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-400/45 text-[10.5px] font-bold shrink-0"
+                          >
+                            {t.hudQuickHiddenBadge}
+                          </button>
+                        )}
+                      </div>
+
+                      {status.hudHotkeyError && (
+                        <div className="text-[11px] text-amber-300 bg-amber-500/15 border border-amber-400/30 rounded-lg px-2.5 py-1.5">
+                          ⚠ {status.hudHotkeyError}
+                        </div>
+                      )}
+                    </div>
 
                     {/* Exclusive Fullscreen status advisory banner */}
                     {status.osuExclusiveFullscreen && (
@@ -599,6 +746,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               </button>
                             );
                           })}
+                          {draft.liveHudPosition === 'Custom' && (
+                            <span
+                              style={{
+                                left: `${Math.round(draft.liveHudCustomXRatio * 74 + 4)}%`,
+                                top: `${Math.round(draft.liveHudCustomYRatio * 72 + 4)}%`,
+                              }}
+                              className="absolute px-1.5 py-0.5 rounded-md bg-osu-accent text-osu-bgDeep text-[9.5px] font-extrabold shadow-osu-glow pointer-events-none"
+                            >
+                              ★ Custom
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={handleToggleHudDragUnlock}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition-all ${
+                              status.liveHudDragUnlocked
+                                ? 'bg-amber-400 text-osu-bgDeep border-amber-300'
+                                : 'bg-osu-accentDim hover:bg-osu-accent/30 text-osu-accent border-osu-accent/50'
+                            }`}
+                          >
+                            {status.liveHudDragUnlocked ? (
+                              <>
+                                <Lock className="w-3.5 h-3.5" />
+                                <span>{t.hudDragLockBtn}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Move className="w-3.5 h-3.5" />
+                                <span>{t.hudDragUnlockBtn}</span>
+                              </>
+                            )}
+                          </button>
+                          {draft.liveHudPosition === 'Custom' && (
+                            <span className="text-[10px] font-bold text-osu-accent">{t.hudDragCustomBadge}</span>
+                          )}
                         </div>
                       </div>
 
@@ -791,6 +976,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           draft.clipboardMode === opt.id
                             ? 'bg-osu-accentDim text-osu-accent border-osu-accent/60'
                             : 'bg-osu-surface/60 text-white/65 border-white/10 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Multiplayer Missing Beatmap Helper */}
+                <div className="rounded-xl bg-osu-bg/65 border border-white/10 p-3.5 space-y-2">
+                  <label className="font-bold text-white/90 inline-flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-osu-accent" />
+                    <span>{t.multiModeLabel}</span>
+                  </label>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {(
+                      [
+                        { id: 'Toast', label: t.multiToast },
+                        { id: 'AutoDownload', label: t.multiAuto },
+                        { id: 'Off', label: t.multiOff },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setDraft((p) => ({ ...p, multiplayerMode: opt.id }))}
+                        className={`text-left px-3 py-2 rounded-lg font-semibold border transition-all ${
+                          draft.multiplayerMode === opt.id
+                            ? 'bg-osu-accentDim text-white border-osu-accent/65'
+                            : 'bg-osu-surface/60 text-white/70 border-white/10 hover:text-white'
                         }`}
                       >
                         {opt.label}

@@ -9,6 +9,7 @@ import {
   Loader2,
   Search,
   Settings,
+  Sparkles,
   User,
   X,
 } from 'lucide-react';
@@ -18,8 +19,8 @@ import { hostBridge } from '../services/hostBridge';
 
 interface HeaderBarProps {
   lang: LangCode;
-  activeTab: 'beatmaps' | 'profile';
-  onTabChange: (tab: 'beatmaps' | 'profile') => void;
+  activeTab: 'beatmaps' | 'recommend' | 'profile';
+  onTabChange: (tab: 'beatmaps' | 'recommend' | 'profile') => void;
   profileLabel?: string;
   status: HostStatus;
   hotkey: string;
@@ -150,6 +151,20 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <button
               type="button"
               role="tab"
+              aria-selected={activeTab === 'recommend'}
+              onClick={() => onTabChange('recommend')}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all duration-150 ${
+                activeTab === 'recommend'
+                  ? 'bg-osu-accent text-osu-bgDeep shadow-[0_0_14px_hsla(var(--osu-hue),86%,65%,0.38)]'
+                  : 'text-white/70 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{t.navRecommend}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeTab === 'profile'}
               onClick={() => onTabChange('profile')}
               className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all duration-150 ${
@@ -159,7 +174,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               }`}
             >
               <User className="w-3.5 h-3.5" />
-              <span className="max-w-[125px] truncate">{profileLabel || t.navProfile}</span>
+              <span className="max-w-[115px] truncate">{profileLabel || t.navProfile}</span>
             </button>
           </nav>
 

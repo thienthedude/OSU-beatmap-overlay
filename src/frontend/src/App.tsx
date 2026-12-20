@@ -7,7 +7,9 @@ import type {
   DownloadTaskItem,
   HostStatus,
   ProfileBundle,
+  RecommendationResult,
   SessionPlayItem,
+  SessionSummary,
 } from './types/api';
 import { TRANSLATIONS } from './i18n/translations';
 import { hostBridge } from './services/hostBridge';
@@ -20,6 +22,7 @@ import { DownloadQueueDrawer } from './components/DownloadQueueDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import { AudioPreviewBar } from './components/AudioPreviewBar';
 import { ProfileView } from './components/ProfileView';
+import { RecommenderView } from './components/RecommenderView';
 
 const DEFAULT_SETTINGS: AppSettings = {
   language: 'vi',
@@ -39,16 +42,23 @@ const DEFAULT_SETTINGS: AppSettings = {
   osuUsername: '',
   profileMode: 'auto',
   liveHudEnabled: true,
+  liveHudToggleHotkey: 'Alt+H',
   liveHudShowPp: true,
   liveHudShowHits: true,
+  liveHudShowStrainGraph: true,
+  liveHudShowHitError: true,
   liveHudShowInMenu: false,
   liveHudPosition: 'BottomRight',
+  liveHudCustomXRatio: 0.78,
+  liveHudCustomYRatio: 0.82,
   liveHudMonitor: 'OsuMonitor',
   liveHudOpacity: 0.9,
   telemetryEndpoint: 'http://127.0.0.1:24050',
   autoManageTosu: true,
   tosuExecutablePath: '',
   tosuIngameOverlayEnabled: false,
+  multiplayerMode: 'Toast',
+  dailyPpGoal: 25,
 };
 
 const DEFAULT_STATUS: HostStatus = {
@@ -104,11 +114,19 @@ export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [ready, setReady] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'beatmaps' | 'profile'>('beatmaps');
+  const [activeTab, setActiveTab] = useState<'beatmaps' | 'recommend' | 'profile'>('beatmaps');
   const [profileBundle, setProfileBundle] = useState<ProfileBundle | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileMode, setProfileMode] = useState<string>('');
   const [detectedUsername, setDetectedUsername] = useState<string>('');
+  const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null);
+
+  const [recResult, setRecResult] = useState<RecommendationResult | null>(null);
+  const [recLoading, setRecLoading] = useState(false);
+  const [recPreset, setRecPreset] = useState<'farm' | 'push' | 'warmup'>('farm');
+  const [recMode, setRecMode] = useState<string>('auto');
+  const [recKeyFilter, setRecKeyFilter] = useState<number | null>(null);
+  const [recManualStars, setRecManualStars] = useState<number | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const volumeSaveTimerRef = useRef<number | null>(null);
@@ -145,6 +163,7 @@ export const App: React.FC = () => {
         setOwnedIds(new Set(init.ownedIds ?? []));
         setQuery(createInitialQuery(init.settings.showNsfwByDefault));
         if (init.detectedUsername) setDetectedUsername(init.detectedUsername);
+        if (init.sessionSummary) setSessionSummary(init.sessionSummary);
         if (init.sessionPlays) {
           setProfileBundle((prev) =>
             prev
@@ -208,6 +227,10 @@ export const App: React.FC = () => {
       );
     });
 
+    const offSessionSummary = hostBridge.on<SessionSummary>('session:summaryUpdated', (summary) => {
+      if (summary) setSessionSummary(summary);
+    });
+
     return () => {
       mounted = false;
       offDownloads();
@@ -217,6 +240,7 @@ export const App: React.FC = () => {
       offOpened();
       offClosed();
       offSessionPlays();
+      offSessionSummary();
     };
   }, [audio.stop]);
 
@@ -373,11 +397,74 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const handleTabChange = (tab: 'beatmaps' | 'profile') => {
+  const loadRecommendations = useCallback(
+    async (
+      presetVal: 'farm' | 'push' | 'warmup',
+      modeVal: string,
+      keyFilterVal: number | null,
+      manualStarsVal: number | null
+    ) => {
+      setRecLoading(true);
+      try {
+        const res = await hostBridge.getRecommendations({
+          username: profileBundle?.profile?.username || settingsRef.current.osuUsername || detectedUsername || '',
+          mode: modeVal,
+          preset: presetVal,
+          keyCountFilter: keyFilterVal,
+          manualStars: manualStarsVal,
+          limit: 20,
+        });
+        if (res) {
+          setRecResult(res);
+          if (modeVal === 'auto' && res.dna?.mode) {
+            setRecMode(res.dna.mode);
+          }
+        }
+      } finally {
+        setRecLoading(false);
+      }
+    },
+    [detectedUsername, profileBundle?.profile?.username]
+  );
+
+  const handleTabChange = (tab: 'beatmaps' | 'recommend' | 'profile') => {
     setActiveTab(tab);
     if (tab === 'profile') {
       loadProfile(profileBundle?.profile?.username || settings.osuUsername || detectedUsername, profileMode);
+      hostBridge.getSessionSummary().then((s) => {
+        if (s) setSessionSummary(s);
+      });
+    } else if (tab === 'recommend') {
+      if (!recResult) {
+        loadRecommendations(recPreset, recMode, recKeyFilter, recManualStars);
+      }
     }
+  };
+
+  const handleBatchDownload = (batchItems: BeatmapsetItem[]) => {
+    if (batchItems.length === 0) return;
+    hostBridge.enqueueBatchDownload(
+      batchItems.map((b) => ({
+        beatmapsetId: b.id,
+        title: b.title,
+        artist: b.artist,
+        creator: b.creator,
+        coverUrl: b.covers.list || b.covers.card,
+        noVideo: settingsRef.current.defaultNoVideo,
+      }))
+    );
+    setQueueOpen(true);
+  };
+
+  const handleResetSession = async () => {
+    const next = await hostBridge.resetSession();
+    if (next) setSessionSummary(next);
+  };
+
+  const handleUpdateDailyGoal = async (goal: number) => {
+    const res = await hostBridge.setDailyPpGoal(goal);
+    if (res?.settings) setSettings(res.settings);
+    if (res?.sessionSummary) setSessionSummary(res.sessionSummary);
   };
 
   const handleSaveDefaultUsername = async (username: string, mode: string) => {
@@ -476,6 +563,7 @@ export const App: React.FC = () => {
           <ProfileView
             lang={settings.language}
             bundle={profileBundle}
+            sessionSummary={sessionSummary}
             loading={profileLoading}
             savedUsername={settings.osuUsername}
             activeMode={profileMode}
@@ -485,11 +573,55 @@ export const App: React.FC = () => {
             defaultNoVideo={settings.defaultNoVideo}
             onLoadProfile={(u, m) => loadProfile(u, m)}
             onSaveDefaultUsername={handleSaveDefaultUsername}
+            onResetSession={handleResetSession}
+            onUpdateDailyGoal={handleUpdateDailyGoal}
             onTogglePreview={audio.toggleTrack}
             onInspectById={handleInspectById}
             onQuickDownload={handleQuickDownloadFromProfile}
             onSearchInBeatmaps={handleSearchFromProfile}
           />
+        ) : activeTab === 'recommend' ? (
+          <main className="relative z-10 flex-1 overflow-y-auto px-4 py-4" style={{ scrollbarGutter: 'stable' }}>
+            <RecommenderView
+              lang={settings.language}
+              username={profileBundle?.profile?.username || settings.osuUsername || detectedUsername}
+              defaultMode={settings.profileMode}
+              ownedIds={ownedIds}
+              downloads={downloads}
+              defaultNoVideo={settings.defaultNoVideo}
+              activePreviewSetId={audio.activeTrack?.id ?? null}
+              isPlayingPreview={audio.isPlaying}
+              result={recResult}
+              loading={recLoading}
+              preset={recPreset}
+              mode={recMode}
+              keyCountFilter={recKeyFilter}
+              manualStars={recManualStars}
+              onPresetChange={(p) => {
+                setRecPreset(p);
+                loadRecommendations(p, recMode, recKeyFilter, recManualStars);
+              }}
+              onModeChange={(m) => {
+                setRecMode(m);
+                const nextKey = m === 'mania' ? recKeyFilter : null;
+                setRecKeyFilter(nextKey);
+                loadRecommendations(recPreset, m, nextKey, recManualStars);
+              }}
+              onKeyCountChange={(k) => {
+                setRecKeyFilter(k);
+                loadRecommendations(recPreset, recMode, k, recManualStars);
+              }}
+              onManualStarsChange={(s) => {
+                setRecManualStars(s);
+                loadRecommendations(recPreset, recMode, recKeyFilter, s);
+              }}
+              onRefresh={() => loadRecommendations(recPreset, recMode, recKeyFilter, recManualStars)}
+              onInspect={setInspectItem}
+              onDownloadOne={handleDownload}
+              onBatchDownload={handleBatchDownload}
+              onTogglePreview={audio.toggleTrack}
+            />
+          </main>
         ) : (
           <>
             <FilterBar

@@ -4,10 +4,37 @@ public sealed class LiveGameplayTelemetry
 {
     public bool Connected { get; set; }
     public string SourceName { get; set; } = string.Empty; // "tosu v2" | "gosumemory"
-    public int GameState { get; set; } // 2 = Playing, 7 = Results
+    public int GameState { get; set; } // 2 = Playing, 7 = Results, 11-14 = Multiplayer Lobby/Match
     public bool IsPlayingOrResults => GameState is 2 or 7;
+    public bool IsInMultiplayer => GameState is 11 or 12 or 13 or 14;
     public int ModeInt { get; set; } // 0=osu, 1=taiko, 2=catch, 3=mania
     public bool OsuFullscreen { get; set; } // True when osu! is in Exclusive Fullscreen mode
+
+    // Current beatmap identity & progress (for Strain Graph, Session Tracker & Multiplayer helper)
+    public long BeatmapsetId { get; set; }
+    public long BeatmapId { get; set; }
+    public string BeatmapChecksum { get; set; } = string.Empty;
+    public string BeatmapTitle { get; set; } = string.Empty;
+    public string BeatmapArtist { get; set; } = string.Empty;
+    public string BeatmapVersion { get; set; } = string.Empty;
+    public string BeatmapMapper { get; set; } = string.Empty;
+    public int MapCurrentMs { get; set; }
+    public int MapLengthMs { get; set; }
+    public double MapProgressRatio { get; set; }
+    public double[] StrainPoints { get; set; } = [];
+
+    // Early / Late hit error meter (ms offsets: negative = Early, positive = Late)
+    public double[] HitErrors { get; set; } = [];
+    public double MeanHitErrorMs { get; set; }
+
+    // Live gameplay score outcome & player profile snapshot
+    public bool IsFailed { get; set; }
+    public long Score { get; set; }
+    public string Grade { get; set; } = string.Empty;
+    public string ProfileName { get; set; } = string.Empty;
+    public double ProfilePp { get; set; }
+    public int ProfileGlobalRank { get; set; }
+    public int ProfileModeInt { get; set; }
 
     // Map difficulty & mods context
     public double LiveStars { get; set; }

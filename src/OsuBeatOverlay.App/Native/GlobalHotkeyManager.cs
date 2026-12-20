@@ -6,11 +6,12 @@ namespace OsuBeatOverlay.App.Native;
 
 public sealed class GlobalHotkeyManager : IDisposable
 {
-    private const int HotkeyId = 0x5055;
+    private const int OverlayHotkeyId = 0x5055;
+    private const int HudToggleHotkeyId = 0x5056;
 
     private sealed class MessageSinkWindow : NativeWindow
     {
-        public event Action? HotkeyFired;
+        public event Action<int>? HotkeyFired;
 
         public MessageSinkWindow()
         {
@@ -19,10 +20,14 @@ public sealed class GlobalHotkeyManager : IDisposable
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == Win32Interop.WM_HOTKEY && m.WParam.ToInt32() == HotkeyId)
+            if (m.Msg == Win32Interop.WM_HOTKEY)
             {
-                HotkeyFired?.Invoke();
-                return;
+                var id = m.WParam.ToInt32();
+                if (id is OverlayHotkeyId or HudToggleHotkeyId)
+                {
+                    HotkeyFired?.Invoke(id);
+                    return;
+                }
             }
 
             base.WndProc(ref m);
@@ -30,21 +35,32 @@ public sealed class GlobalHotkeyManager : IDisposable
     }
 
     private readonly MessageSinkWindow _sink;
-    private bool _registered;
+    private bool _overlayRegistered;
+    private bool _hudRegistered;
 
     public event Action? HotkeyPressed;
+    public event Action? HudToggleHotkeyPressed;
+
     public string LastError { get; private set; } = string.Empty;
     public string ActiveHotkey { get; private set; } = string.Empty;
+    public string HudLastError { get; private set; } = string.Empty;
+    public string ActiveHudHotkey { get; private set; } = string.Empty;
 
     public GlobalHotkeyManager()
     {
         _sink = new MessageSinkWindow();
-        _sink.HotkeyFired += () => HotkeyPressed?.Invoke();
+        _sink.HotkeyFired += id =>
+        {
+            if (id == OverlayHotkeyId)
+                HotkeyPressed?.Invoke();
+            else if (id == HudToggleHotkeyId)
+                HudToggleHotkeyPressed?.Invoke();
+        };
     }
 
     public bool TryRegister(string hotkeyText)
     {
-        Unregister();
+        UnregisterOverlay();
         LastError = string.Empty;
 
         if (!HotkeyParser.TryParse(hotkeyText, out var parsed) || parsed is null)
@@ -54,24 +70,72 @@ public sealed class GlobalHotkeyManager : IDisposable
         }
 
         var mods = (uint)(parsed.Modifiers | HotkeyModifiers.NoRepeat);
-        if (!Win32Interop.RegisterHotKey(_sink.Handle, HotkeyId, mods, parsed.VirtualKey))
+        if (!Win32Interop.RegisterHotKey(_sink.Handle, OverlayHotkeyId, mods, parsed.VirtualKey))
         {
             var err = Marshal.GetLastWin32Error();
             LastError = $"Could not register '{parsed.NormalizedText}' (in use by another app, Win32={err})";
             return false;
         }
 
-        _registered = true;
+        _overlayRegistered = true;
         ActiveHotkey = parsed.NormalizedText;
+        return true;
+    }
+
+    public bool TryRegisterHudToggle(string hotkeyText)
+    {
+        UnregisterHudToggle();
+        HudLastError = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(hotkeyText))
+            return true;
+
+        if (!HotkeyParser.TryParse(hotkeyText, out var parsed) || parsed is null)
+        {
+            HudLastError = $"Invalid HUD hotkey format: '{hotkeyText}'";
+            return false;
+        }
+
+        if (string.Equals(parsed.NormalizedText, ActiveHotkey, StringComparison.OrdinalIgnoreCase))
+        {
+            HudLastError = $"HUD hotkey '{parsed.NormalizedText}' conflicts with Overlay hotkey.";
+            return false;
+        }
+
+        var mods = (uint)(parsed.Modifiers | HotkeyModifiers.NoRepeat);
+        if (!Win32Interop.RegisterHotKey(_sink.Handle, HudToggleHotkeyId, mods, parsed.VirtualKey))
+        {
+            var err = Marshal.GetLastWin32Error();
+            HudLastError = $"Could not register HUD hotkey '{parsed.NormalizedText}' (Win32={err})";
+            return false;
+        }
+
+        _hudRegistered = true;
+        ActiveHudHotkey = parsed.NormalizedText;
         return true;
     }
 
     public void Unregister()
     {
-        if (_registered)
+        UnregisterOverlay();
+        UnregisterHudToggle();
+    }
+
+    private void UnregisterOverlay()
+    {
+        if (_overlayRegistered)
         {
-            Win32Interop.UnregisterHotKey(_sink.Handle, HotkeyId);
-            _registered = false;
+            Win32Interop.UnregisterHotKey(_sink.Handle, OverlayHotkeyId);
+            _overlayRegistered = false;
+        }
+    }
+
+    private void UnregisterHudToggle()
+    {
+        if (_hudRegistered)
+        {
+            Win32Interop.UnregisterHotKey(_sink.Handle, HudToggleHotkeyId);
+            _hudRegistered = false;
         }
     }
 
