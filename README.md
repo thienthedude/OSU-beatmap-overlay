@@ -2,6 +2,17 @@
 
 Overlay tải beatmap, xem Profile/Recent Plays và hiển thị **Live PP & Hit Counter HUD** an toàn cho **osu! (stable)**, lấy cảm hứng từ giao diện `osu.ppy.sh/beatmapsets` & `osu!lazer`. Chạy ngầm 1 lần dưới System Tray và tự động gắn vào cửa sổ `osu!.exe`.
 
+## Tải bản chạy ngay (.exe) cho cộng đồng (Windows x64)
+Tải bản phát hành mới nhất tại **[GitHub Releases (Latest)](https://github.com/thienthedude/OSU-beatmap-overlay/releases/latest)**:
+
+| Gói tải về | Khuyến nghị cho | Yêu cầu |
+|---|---|---|
+| **`OsuBeatOverlay-v1.0.0-win-x64-Portable-AllInOne.zip`** *(Khuyên dùng)* | Giải nén là chạy ngay đầy đủ mọi tính năng (đã kèm sẵn `tosu v4.27.0` chạy ngầm cho Live PP HUD) | Không cần cài `.NET 8` (chỉ cần Windows 10/11 có sẵn WebView2) |
+| **`OsuBeatOverlay-v1.0.0-win-x64-Portable-NoTosu.zip`** | Người đã cài sẵn `tosu`/`gosumemory` hoặc chỉ cần tải map + xem Profile | Không cần cài `.NET 8` |
+| **`OsuBeatOverlay-v1.0.0-win-x64-Lightweight.zip`** (~0.7 MB) | Người đã cài sẵn `.NET 8 Desktop Runtime` muốn tải bản siêu nhẹ | Cần `.NET 8 Desktop Runtime` |
+
+> **Cách chạy nhanh:** Giải nén `.zip` → mở `OsuBeatOverlay.exe` → mở `osu!` ở chế độ **Borderless** hoặc **Windowed** → nhấn `Alt + D` để mở overlay.
+
 ## Kiến trúc Anti-Cheat Safe (Zero-Touch)
 - **Không inject DLL**, không hook DirectX/OpenGL vào `osu!.exe`.
 - **Không `OpenProcess`**, không `ReadProcessMemory` / `WriteProcessMemory`, không `AttachThreadInput`, không giả lập phím/chuột (`SendInput`).
@@ -39,6 +50,11 @@ Overlay tải beatmap, xem Profile/Recent Plays và hiển thị **Live PP & Hit
 - Bản độc lập (không cần cài sẵn .NET, xuất ra `publish/self-contained/OsuBeatOverlay.exe`):
 ```powershell
 .\scripts\publish.ps1 -SelfContained
+```
+
+- Đóng gói đầy đủ các gói `.zip` phát hành cho cộng đồng + `SHA256SUMS.txt`:
+```powershell
+.\scripts\package-release.ps1 -Version 1.0.0
 ```
 
 ### 3. Chạy kiểm thử tự động
