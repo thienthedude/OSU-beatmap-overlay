@@ -31,6 +31,9 @@ public sealed class SessionTrackerService
     private string _activeTitle = string.Empty;
     private string _activeArtist = string.Empty;
     private string _activeVersion = string.Empty;
+    private bool _sawFailDuringPlay;
+    private bool _sawAliveHpDuringPlay;
+    private double _maxProgressRatioSeen;
     private bool _recordedResultForCurrentPlay;
     private DateTimeOffset _lastPersistUtc = DateTimeOffset.MinValue;
 
@@ -161,6 +164,7 @@ public sealed class SessionTrackerService
                     _lastPlaySnapshot = t;
                     ClearActiveBeatmapMetaLocked();
                     CaptureActiveBeatmapMetaLocked(t, fallbackWindowTitle);
+                    UpdateLiveHealthAndFailLocked(t);
                     _recordedResultForCurrentPlay = false;
                 }
                 else
@@ -169,13 +173,17 @@ public sealed class SessionTrackerService
                     var elapsed = (int)(DateTimeOffset.UtcNow - _playStartedAt).TotalSeconds;
                     if (_maxPlayMsSeen >= 6000 && t.MapCurrentMs >= 0 && t.MapCurrentMs + 3500 < _lastPlayMs && elapsed >= 4)
                     {
-                        if (_lastPlaySnapshot is not null)
+                        if (_lastPlaySnapshot is not null && HasAnyHit(_lastPlaySnapshot))
                         {
-                            RecordPlayLocked(_lastPlaySnapshot, passed: false, elapsed, fallbackWindowTitle);
+                            var retryOutcome = _sawFailDuringPlay ? "Fail" : "Retry";
+                            RecordPlayLocked(_lastPlaySnapshot, retryOutcome, elapsed, fallbackWindowTitle);
                             changed = true;
                         }
                         _playStartedAt = DateTimeOffset.UtcNow;
                         _maxPlayMsSeen = t.MapCurrentMs;
+                        _sawFailDuringPlay = false;
+                        _sawAliveHpDuringPlay = false;
+                        _maxProgressRatioSeen = t.MapProgressRatio;
                     }
 
                     _lastPlayMs = t.MapCurrentMs;
@@ -183,6 +191,7 @@ public sealed class SessionTrackerService
                         _maxPlayMsSeen = t.MapCurrentMs;
                     _lastPlaySnapshot = t;
                     CaptureActiveBeatmapMetaLocked(t, fallbackWindowTitle);
+                    UpdateLiveHealthAndFailLocked(t);
                 }
             }
             else if (t.GameState == 7) // Results Screen
@@ -193,7 +202,8 @@ public sealed class SessionTrackerService
                     var hasFinalStats = t.Score > 0 || t.CurrentPp > 0 || t.Count300 > 0 || t.CountGeki > 0;
                     var source = hasFinalStats ? t : (_lastPlaySnapshot ?? t);
                     CaptureActiveBeatmapMetaLocked(source, fallbackWindowTitle);
-                    RecordPlayLocked(source, passed: !source.IsFailed, elapsed, fallbackWindowTitle);
+                    var isFail = source.IsFailed || _sawFailDuringPlay;
+                    RecordPlayLocked(source, isFail ? "Fail" : "Pass", elapsed, fallbackWindowTitle);
                     _inGameplay = false;
                     _recordedResultForCurrentPlay = true;
                     _lastPlaySnapshot = null;
@@ -207,9 +217,11 @@ public sealed class SessionTrackerService
                 if (_inGameplay)
                 {
                     var elapsed = (int)(DateTimeOffset.UtcNow - _playStartedAt).TotalSeconds;
-                    if (elapsed >= 6 && _lastPlaySnapshot is not null && HasAnyHit(_lastPlaySnapshot))
+                    var minSec = _sawFailDuringPlay ? 2 : 5;
+                    if (elapsed >= minSec && _lastPlaySnapshot is not null && HasAnyHit(_lastPlaySnapshot))
                     {
-                        RecordPlayLocked(_lastPlaySnapshot, passed: false, elapsed, fallbackWindowTitle);
+                        var exitOutcome = _sawFailDuringPlay ? "Fail" : "Quit";
+                        RecordPlayLocked(_lastPlaySnapshot, exitOutcome, elapsed, fallbackWindowTitle);
                         changed = true;
                     }
                     _inGameplay = false;
@@ -309,6 +321,35 @@ public sealed class SessionTrackerService
         }
     }
 
+    private void UpdateLiveHealthAndFailLocked(LiveGameplayTelemetry t)
+    {
+        if (t.MapProgressRatio > _maxProgressRatioSeen)
+            _maxProgressRatioSeen = t.MapProgressRatio;
+
+        if (t.IsFailed)
+        {
+            _sawFailDuringPlay = true;
+            return;
+        }
+
+        if (t.HealthHp > 1.0)
+        {
+            _sawAliveHpDuringPlay = true;
+        }
+        else if (_sawAliveHpDuringPlay &&
+                 t.HealthHp >= 0 &&
+                 t.HealthHp <= 0.01 &&
+                 HasAnyHit(t) &&
+                 !HasNoFailMod(t.ActiveMods))
+        {
+            _sawFailDuringPlay = true;
+        }
+    }
+
+    private static bool HasNoFailMod(string? mods) =>
+        !string.IsNullOrWhiteSpace(mods) &&
+        mods.Contains("NF", StringComparison.OrdinalIgnoreCase);
+
     private void ClearActiveBeatmapMetaLocked()
     {
         _activeBeatmapsetId = 0;
@@ -316,10 +357,14 @@ public sealed class SessionTrackerService
         _activeTitle = string.Empty;
         _activeArtist = string.Empty;
         _activeVersion = string.Empty;
+        _sawFailDuringPlay = false;
+        _sawAliveHpDuringPlay = false;
+        _maxProgressRatioSeen = 0;
     }
 
-    private void RecordPlayLocked(LiveGameplayTelemetry snap, bool passed, int durationSeconds, string? fallbackWindowTitle = null)
+    private void RecordPlayLocked(LiveGameplayTelemetry snap, string outcome, int durationSeconds, string? fallbackWindowTitle = null)
     {
+        var passed = string.Equals(outcome, "Pass", StringComparison.OrdinalIgnoreCase);
         var title = !string.IsNullOrWhiteSpace(snap.BeatmapTitle) ? snap.BeatmapTitle.Trim() : _activeTitle;
         var artist = !string.IsNullOrWhiteSpace(snap.BeatmapArtist) ? snap.BeatmapArtist.Trim() : _activeArtist;
         var version = !string.IsNullOrWhiteSpace(snap.BeatmapVersion) ? snap.BeatmapVersion.Trim() : _activeVersion;
@@ -331,6 +376,19 @@ public sealed class SessionTrackerService
             if (string.IsNullOrWhiteSpace(artist)) artist = parsed.Artist;
             if (string.IsNullOrWhiteSpace(version)) version = parsed.Version;
         }
+
+        var progressPct = passed
+            ? 100
+            : (int)Math.Round(Math.Clamp(Math.Max(snap.MapProgressRatio, _maxProgressRatioSeen), 0.0, 1.0) * 100.0);
+
+        var grade = outcome switch
+        {
+            "Pass" => string.IsNullOrWhiteSpace(snap.Grade) ? InferGrade(snap) : snap.Grade,
+            "Fail" => "F",
+            "Quit" => "Q",
+            "Retry" => "R",
+            _ => "F",
+        };
 
         var play = new SessionRecordedPlay
         {
@@ -345,8 +403,10 @@ public sealed class SessionTrackerService
             Mods = snap.ActiveMods,
             Pp = Math.Round(snap.CurrentPp, 1),
             Accuracy = Math.Round(snap.Accuracy, 2),
-            Grade = passed ? (string.IsNullOrWhiteSpace(snap.Grade) ? InferGrade(snap) : snap.Grade) : "F",
+            Grade = grade,
             Passed = passed,
+            Outcome = outcome,
+            ProgressPercent = progressPct,
             CountGeki = snap.CountGeki,
             Count300 = snap.Count300,
             CountKatu = snap.CountKatu,
@@ -358,10 +418,24 @@ public sealed class SessionTrackerService
         };
 
         _summary.TotalPlays++;
-        if (passed)
-            _summary.PassCount++;
-        else
-            _summary.FailOrRetryCount++;
+        switch (outcome)
+        {
+            case "Pass":
+                _summary.PassCount++;
+                break;
+            case "Fail":
+                _summary.FailCount++;
+                _summary.FailOrRetryCount++;
+                break;
+            case "Quit":
+                _summary.QuitCount++;
+                _summary.FailOrRetryCount++;
+                break;
+            default:
+                _summary.RetryCount++;
+                _summary.FailOrRetryCount++;
+                break;
+        }
 
         _summary.TotalPlaySeconds += play.DurationSeconds;
         _summary.Plays.Insert(0, play);
@@ -428,6 +502,21 @@ public sealed class SessionTrackerService
                 if (loaded is not null && string.Equals(loaded.DateKey, today, StringComparison.Ordinal))
                 {
                     loaded.Plays ??= [];
+                    foreach (var p in loaded.Plays)
+                    {
+                        if (string.IsNullOrWhiteSpace(p.Outcome))
+                        {
+                            p.Outcome = p.Passed ? "Pass" : "Quit";
+                            if (!p.Passed && string.Equals(p.Grade, "F", StringComparison.OrdinalIgnoreCase))
+                                p.Grade = "Q";
+                        }
+                    }
+                    if (loaded.FailCount == 0 && loaded.QuitCount == 0 && loaded.RetryCount == 0 && loaded.FailOrRetryCount > 0)
+                    {
+                        loaded.FailCount = loaded.Plays.Count(p => string.Equals(p.Outcome, "Fail", StringComparison.OrdinalIgnoreCase));
+                        loaded.QuitCount = loaded.Plays.Count(p => string.Equals(p.Outcome, "Quit", StringComparison.OrdinalIgnoreCase));
+                        loaded.RetryCount = loaded.Plays.Count(p => string.Equals(p.Outcome, "Retry", StringComparison.OrdinalIgnoreCase));
+                    }
                     loaded.DailyPpGoal = fallbackGoal;
                     return loaded;
                 }
@@ -482,6 +571,9 @@ public sealed class SessionTrackerService
         DailyPpGoal = _summary.DailyPpGoal,
         TotalPlays = _summary.TotalPlays,
         PassCount = _summary.PassCount,
+        FailCount = _summary.FailCount,
+        QuitCount = _summary.QuitCount,
+        RetryCount = _summary.RetryCount,
         FailOrRetryCount = _summary.FailOrRetryCount,
         TotalPlaySeconds = _summary.TotalPlaySeconds,
         BestPlay = _summary.BestPlay,

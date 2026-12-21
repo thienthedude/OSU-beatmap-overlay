@@ -46,6 +46,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   liveHudToggleHotkey: 'Alt+H',
   liveHudShowPp: true,
   liveHudShowHits: true,
+  liveHudShowTitle: true,
   liveHudShowStrainGraph: true,
   liveHudShowHitError: true,
   liveHudShowInMenu: false,

@@ -24,6 +24,7 @@ public sealed class AppSettings
     public string LiveHudToggleHotkey { get; set; } = "Alt+H";
     public bool LiveHudShowPp { get; set; } = true;
     public bool LiveHudShowHits { get; set; } = true;
+    public bool LiveHudShowTitle { get; set; } = true;
     public bool LiveHudShowStrainGraph { get; set; } = true;
     public bool LiveHudShowHitError { get; set; } = true;
     public bool LiveHudShowInMenu { get; set; } = false;
@@ -65,6 +66,7 @@ public sealed class AppSettings
         LiveHudToggleHotkey = string.IsNullOrWhiteSpace(LiveHudToggleHotkey) ? "Alt+H" : LiveHudToggleHotkey.Trim(),
         LiveHudShowPp = LiveHudShowPp,
         LiveHudShowHits = LiveHudShowHits,
+        LiveHudShowTitle = LiveHudShowTitle,
         LiveHudShowStrainGraph = LiveHudShowStrainGraph,
         LiveHudShowHitError = LiveHudShowHitError,
         LiveHudShowInMenu = LiveHudShowInMenu,

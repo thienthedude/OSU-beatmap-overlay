@@ -57,6 +57,36 @@
                     </DockPanel>
                 </Border>
 
+                <!-- Compact Beatmap Title + Difficulty Row (strictly width-bounded so long titles never widen HUD) -->
+                <Grid x:Name="SongTitleRow"
+                      Margin="0,0,0,4"
+                      MaxWidth="264"
+                      HorizontalAlignment="Left"
+                      Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="SongTitleText"
+                               Grid.Column="0"
+                               Text=""
+                               Foreground="#F5FFFFFF"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                    <TextBlock x:Name="SongVersionText"
+                               Grid.Column="1"
+                               Text=""
+                               Foreground="#B8E0CFD8"
+                               FontSize="9.5"
+                               FontWeight="SemiBold"
+                               MaxWidth="112"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center"
+                               Margin="5,0,0,0" />
+                </Grid>
+
                 <!-- Top compact meta row: Star Rating + KeyCount + Active Mods + Country Rank + Acc/UR -->
                 <DockPanel x:Name="MetaTopRow" Margin="0,0,0,5" LastChildFill="False">
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">

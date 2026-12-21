@@ -19,6 +19,7 @@ export interface AppSettings {
   liveHudToggleHotkey: string;
   liveHudShowPp: boolean;
   liveHudShowHits: boolean;
+  liveHudShowTitle: boolean;
   liveHudShowStrainGraph: boolean;
   liveHudShowHitError: boolean;
   liveHudShowInMenu: boolean;
@@ -329,6 +330,8 @@ export interface SessionRecordedPlay {
   accuracy: number;
   grade: string;
   passed: boolean;
+  outcome?: 'Pass' | 'Fail' | 'Quit' | 'Retry' | string;
+  progressPercent?: number;
   countGeki: number;
   count300: number;
   countKatu: number;
@@ -353,6 +356,9 @@ export interface SessionSummary {
   dailyPpGoal: number;
   totalPlays: number;
   passCount: number;
+  failCount?: number;
+  quitCount?: number;
+  retryCount?: number;
   failOrRetryCount: number;
   totalPlaySeconds: number;
   bestPlay?: SessionRecordedPlay | null;

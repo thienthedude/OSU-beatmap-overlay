@@ -15,6 +15,8 @@ public sealed class SessionRecordedPlay
     public double Accuracy { get; set; }
     public string Grade { get; set; } = string.Empty;
     public bool Passed { get; set; }
+    public string Outcome { get; set; } = "Pass"; // "Pass" | "Fail" | "Quit" | "Retry"
+    public int ProgressPercent { get; set; }
     public int CountGeki { get; set; }
     public int Count300 { get; set; }
     public int CountKatu { get; set; }
@@ -41,6 +43,9 @@ public sealed class SessionSummary
     public double DailyPpGoal { get; set; } = 25.0;
     public int TotalPlays { get; set; }
     public int PassCount { get; set; }
+    public int FailCount { get; set; }
+    public int QuitCount { get; set; }
+    public int RetryCount { get; set; }
     public int FailOrRetryCount { get; set; }
     public int TotalPlaySeconds { get; set; }
     public SessionRecordedPlay? BestPlay { get; set; }

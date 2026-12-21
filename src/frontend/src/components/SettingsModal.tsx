@@ -542,6 +542,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     )}
 
                     <PillToggle
+                      checked={draft.liveHudShowTitle ?? true}
+                      onChange={(v) => setDraft((p) => ({ ...p, liveHudShowTitle: v }))}
+                      label={t.hudShowTitleLabel}
+                    />
+                    <PillToggle
                       checked={draft.liveHudShowPp}
                       onChange={(v) => setDraft((p) => ({ ...p, liveHudShowPp: v }))}
                       label={t.hudShowPpLabel}

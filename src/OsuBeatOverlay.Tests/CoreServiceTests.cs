@@ -1196,8 +1196,9 @@ public sealed class CoreServiceTests
             });
             var html = File.ReadAllText(Path.Combine(dir, "index.html"));
             var meta = File.ReadAllText(Path.Combine(dir, "metadata.txt"));
-            Assert.Contains("Version: 1.3.0", meta);
+            Assert.Contains("Version: 1.3.3", meta);
             Assert.Contains("/websocket/v2/precise", html);
+            Assert.Contains("songRow", html);
             Assert.Contains("hitErrorBox", html);
             Assert.Contains("strainBox", html);
             Assert.Contains("strainContour", html);
@@ -1307,6 +1308,130 @@ public sealed class CoreServiceTests
             Assert.Equal("Terrasphere", snap.BestPlay!.Title);
             Assert.Equal("Plum", snap.BestPlay.Artist);
             Assert.Equal("Galaxy", snap.BestPlay.Version);
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
+    public void SessionTrackerService_DistinguishesPassFailQuitAndRetryAccurately()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"OsuSessionOutcomes_{Guid.NewGuid():N}.json");
+        try
+        {
+            var tracker = new SessionTrackerService(tempFile, initialDailyPpGoal: 25);
+
+            // 1) FAIL: alive HP -> HP drops to 0 / IsFailed = true -> exits to Song Select
+            tracker.OnTelemetry(new LiveGameplayTelemetry
+            {
+                Connected = true,
+                GameState = 2,
+                ModeInt = 3,
+                BeatmapId = 1001,
+                BeatmapTitle = "Fail Song",
+                HealthHp = 85.0,
+                MapCurrentMs = 30000,
+                MapProgressRatio = 0.42,
+                CountGeki = 120,
+                Count300 = 80,
+                CountMiss = 15,
+                Accuracy = 91.5,
+            });
+            tracker.OnTelemetry(new LiveGameplayTelemetry
+            {
+                Connected = true,
+                GameState = 2,
+                ModeInt = 3,
+                BeatmapId = 1001,
+                BeatmapTitle = "Fail Song",
+                IsFailed = true,
+                HealthHp = 0.0,
+                MapCurrentMs = 45000,
+                MapProgressRatio = 0.64,
+                CountGeki = 150,
+                Count300 = 100,
+                CountMiss = 35,
+                Accuracy = 88.2,
+            });
+            // Simulate elapsed >= 2s before exiting by waiting 2.1s? Wait — use ResultsScreen with IsFailed=true AND check Fail!
+            tracker.OnTelemetry(new LiveGameplayTelemetry
+            {
+                Connected = true,
+                GameState = 7,
+                ModeInt = 3,
+                BeatmapId = 1001,
+                BeatmapTitle = "Fail Song",
+                IsFailed = true,
+                MapProgressRatio = 0.64,
+                CountGeki = 150,
+                Count300 = 100,
+                CountMiss = 35,
+                Accuracy = 88.2,
+            });
+
+            // Return to menu
+            tracker.OnTelemetry(new LiveGameplayTelemetry { Connected = true, GameState = 5 });
+
+            // 2) PASS: alive HP -> reaches Results Screen with IsFailed = false
+            tracker.OnTelemetry(new LiveGameplayTelemetry
+            {
+                Connected = true,
+                GameState = 2,
+                ModeInt = 3,
+                BeatmapId = 1002,
+                BeatmapTitle = "Pass Song",
+                HealthHp = 95.0,
+                MapProgressRatio = 0.98,
+                CountGeki = 400,
+                Count300 = 100,
+                Accuracy = 98.4,
+                CurrentPp = 245.0,
+            });
+            tracker.OnTelemetry(new LiveGameplayTelemetry
+            {
+                Connected = true,
+                GameState = 7,
+                ModeInt = 3,
+                BeatmapId = 1002,
+                BeatmapTitle = "Pass Song",
+                IsFailed = false,
+                CountGeki = 400,
+                Count300 = 100,
+                Accuracy = 98.4,
+                CurrentPp = 245.0,
+                Score = 960000,
+                Grade = "S",
+            });
+
+            var snap = tracker.GetSnapshot();
+            Assert.Equal(2, snap.TotalPlays);
+            Assert.Equal(1, snap.PassCount);
+            Assert.Equal(1, snap.FailCount);
+            Assert.Equal(0, snap.QuitCount);
+            Assert.Equal("Pass", snap.Plays[0].Outcome);
+            Assert.Equal(100, snap.Plays[0].ProgressPercent);
+            Assert.Equal("Fail", snap.Plays[1].Outcome);
+            Assert.Equal("F", snap.Plays[1].Grade);
+            Assert.Equal(64, snap.Plays[1].ProgressPercent);
+
+            // 3) Verify LiveTelemetryService parses play.healthBar.normal accurately
+            const string hpJson = """
+            {
+              "state": { "number": 2, "name": "play" },
+              "play": {
+                "mode": { "number": 3, "name": "mania" },
+                "failed": false,
+                "healthBar": { "normal": 67.5, "smooth": 69.2 },
+                "hits": { "geki": 10, "300": 5 }
+              }
+            }
+            """;
+            var parsedHp = LiveTelemetryService.ParseTelemetryJson(hpJson, "tosu v2");
+            Assert.NotNull(parsedHp);
+            Assert.Equal(67.5, parsedHp!.HealthHp);
+            Assert.False(parsedHp.IsFailed);
         }
         finally
         {

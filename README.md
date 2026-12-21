@@ -7,9 +7,9 @@ Tải bản phát hành mới nhất tại **[GitHub Releases (Latest)](https://
 
 | Gói tải về | Khuyến nghị cho | Yêu cầu |
 |---|---|---|
-| **`OsuBeatOverlay-v1.3.2-win-x64-Portable-AllInOne.zip`** *(Khuyên dùng)* | Giải nén là chạy ngay đầy đủ mọi tính năng (đã kèm sẵn `tosu v4.27.0` chạy ngầm cho Live PP HUD) | Không cần cài `.NET 8` (chỉ cần Windows 10/11 có sẵn WebView2) |
-| **`OsuBeatOverlay-v1.3.2-win-x64-Portable-NoTosu.zip`** | Người đã cài sẵn `tosu`/`gosumemory` hoặc chỉ cần tải map + xem Profile | Không cần cài `.NET 8` |
-| **`OsuBeatOverlay-v1.3.2-win-x64-Lightweight.zip`** (~0.6 MB) | Người đã cài sẵn `.NET 8 Desktop Runtime` muốn tải bản siêu nhẹ | Cần `.NET 8 Desktop Runtime` |
+| **`OsuBeatOverlay-v1.3.3-win-x64-Portable-AllInOne.zip`** *(Khuyên dùng)* | Giải nén là chạy ngay đầy đủ mọi tính năng (đã kèm sẵn `tosu v4.27.0` chạy ngầm cho Live PP HUD) | Không cần cài `.NET 8` (chỉ cần Windows 10/11 có sẵn WebView2) |
+| **`OsuBeatOverlay-v1.3.3-win-x64-Portable-NoTosu.zip`** | Người đã cài sẵn `tosu`/`gosumemory` hoặc chỉ cần tải map + xem Profile | Không cần cài `.NET 8` |
+| **`OsuBeatOverlay-v1.3.3-win-x64-Lightweight.zip`** (~0.6 MB) | Người đã cài sẵn `.NET 8 Desktop Runtime` muốn tải bản siêu nhẹ | Cần `.NET 8 Desktop Runtime` |
 
 > **Cách chạy nhanh:** Giải nén `.zip` → mở `OsuBeatOverlay.exe` → mở `osu!` ở chế độ **Borderless** hoặc **Windowed** → nhấn `Alt + D` để mở overlay.
 
@@ -28,10 +28,10 @@ Tải bản phát hành mới nhất tại **[GitHub Releases (Latest)](https://
 - **Hiển thị Star Rating & Ước tính Tổng PP (4 chế độ):** Tính Star Rating và ước tính tổng PP (`SS` / `99%` / `98%` / `95%`) cho cả 4 chế độ `osu!`, `taiko`, `catch`, `mania` kèm giả lập mod (`NM/HD/HR/DT/EZ/HT`) ngay trên thẻ bài hát và cửa sổ chi tiết.
 - **Profile & Beatmap vừa chơi:** Tự động nhận tên người chơi từ `osu!.<user>.cfg`, xem hồ sơ công khai `osu.ppy.sh` (không cần OAuth), biểu đồ Rank 90 ngày, lịch sử chơi 24h gần nhất, đọc điểm local từ `scores.db` + `osu!.db` (hỗ trợ định dạng `20250107+`) và theo dõi bài chơi trực tiếp trong phiên.
 - **Gợi ý map thông minh (Tab `Gợi ý / For You`):** Tự phân tích Top Plays của bạn (khoảng Star Rating, BPM, mức PP, lọc riêng `4K`/`7K` cho Mania) và gợi ý map chưa có trong máy theo 3 chế độ **Farm PP**, **Đẩy kỹ năng (+0.5★)**, **Khởi động (-0.5★)** kèm **Tải hàng loạt (Batch Download)** 1 click.
-- **Session Tracker (Phiên chơi hôm nay):** Theo dõi realtime ngay trên tab **Profile & Session**: biến động **+PP & Global Rank hôm nay**, thanh tiến độ mục tiêu PP trong ngày, số bài Pass/Retry, tổng thời gian chơi và **Best Play hôm nay**.
+- **Session Tracker (Phiên chơi hôm nay):** Theo dõi realtime ngay trên tab **Profile & Session**: biến động **+PP & Global Rank hôm nay**, thanh tiến độ mục tiêu PP trong ngày, thống kê & bộ lọc phân biệt rõ ràng **PASS / FAIL / QUIT / RETRY** (kèm % tiến độ bài), tổng thời gian chơi và **Best Play hôm nay**.
 - **BXH Quốc gia theo từng bài hát (Tab `BXH Quốc gia` & trong Chi tiết Beatmap):** Tự động theo dõi bài hát bạn đang chọn trong `osu!` (hoặc tra bất kỳ link/ID beatmap nào), lọc bảng xếp hạng theo quốc gia (`VN` tự nhận, đổi được mọi nước), so sánh trực tiếp điểm của bạn (khớp trong Top 50 Global, đọc chính xác hạng Country từ `tosu` nếu có osu!supporter, hoặc so sánh kỷ lục máy từ `scores.db`) kèm số điểm cần thêm để vượt hạng kế tiếp.
 - **Live HUD Pro (tích hợp `tosu` local chạy ngầm):**
-  - Cửa sổ WPF xuyên chuột (`WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), hiển thị realtime **Star Rating**, **4K/7K**, **Mods**, huy hiệu **Country Rank (`VN #X`)**, **Live PP / Tổng SS PP**, **FC PP**, **Accuracy / UR**, bộ đếm hit (`MAX / 300 / 200 / 100 / 50 / MISS + Ratio` cho `osu!mania`), **biểu đồ độ khó (Strain Graph có viền nổi + bộ đếm thời gian)** và **thanh lệch nhịp Early / Late (ms) nhận trực tiếp từ `/websocket/v2/precise` của `tosu`**.
+  - Cửa sổ WPF xuyên chuột (`WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), hiển thị realtime **Tên bài hát & Độ khó**, **Star Rating**, **4K/7K**, **Mods**, huy hiệu **Country Rank (`VN #X`)**, **Live PP / Tổng SS PP**, **FC PP**, **Accuracy / UR**, bộ đếm hit (`MAX / 300 / 200 / 100 / 50 / MISS + Ratio` cho `osu!mania`), **biểu đồ độ khó (Strain Graph có viền nổi + bộ đếm thời gian)** và **thanh lệch nhịp Early / Late (ms) nhận trực tiếp từ `/websocket/v2/precise` của `tosu`**.
   - Hỗ trợ **Mở khóa kéo thả vị trí HUD tự do**, **phím tắt ẩn/hiện nhanh HUD (`Alt + H`, 0ms không tắt `tosu`)**, đồng bộ đầy đủ Live HUD Pro sang cả widget **tosu In-Game Overlay**, tự chạy ẩn `tosu.exe` ngoài thư mục `OneDrive`/`Temp` và tự tắt khi đóng app.
 - **Hỗ trợ phòng Multiplayer:** Tự phát hiện khi host phòng Multi chọn map bạn chưa có trong `Songs/` để hiện thông báo nổi 1-click **Tải & nạp ngay** (hoặc bật chế độ **Tự động tải luôn** trong Cài đặt).
 - **Nghe thử nhạc nền, đồng bộ `Songs/` realtime, nạp `.osz` thông minh (chờ chơi xong map), tự bắt link Clipboard (Multiplayer), song ngữ VI / EN & chỉnh Accent Hue.**
@@ -63,7 +63,7 @@ Tải bản phát hành mới nhất tại **[GitHub Releases (Latest)](https://
 
 - Đóng gói đầy đủ các gói `.zip` phát hành cho cộng đồng + `SHA256SUMS.txt`:
 ```powershell
-.\scripts\package-release.ps1 -Version 1.3.2
+.\scripts\package-release.ps1 -Version 1.3.3
 ```
 
 ### 3. Chạy kiểm thử tự động

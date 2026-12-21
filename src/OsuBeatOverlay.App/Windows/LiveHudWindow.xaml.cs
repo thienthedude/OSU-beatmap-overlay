@@ -260,6 +260,13 @@ public partial class LiveHudWindow : Window
         if (unlocked)
         {
             // Ensure Pro sections are visibly previewed during drag placement so user gauges full footprint
+            if (settings.LiveHudShowTitle && string.IsNullOrWhiteSpace(SongTitleText.Text))
+            {
+                SetTextIfChanged(SongTitleText, "Plum - Terrasphere");
+                SetTextIfChanged(SongVersionText, "[Galaxy]");
+                SetVisIfChanged(SongVersionText, Visibility.Visible);
+                SetVisIfChanged(SongTitleRow, Visibility.Visible);
+            }
             if (settings.LiveHudShowHitError)
             {
                 SetVisIfChanged(HitErrorSection, Visibility.Visible);
@@ -345,7 +352,7 @@ public partial class LiveHudWindow : Window
             return;
         }
 
-        var anySectionVisible = settings.LiveHudShowPp || settings.LiveHudShowHits || settings.LiveHudShowStrainGraph || settings.LiveHudShowHitError;
+        var anySectionVisible = settings.LiveHudShowPp || settings.LiveHudShowHits || settings.LiveHudShowTitle || settings.LiveHudShowStrainGraph || settings.LiveHudShowHitError;
         var gameplayMatches = telemetry.IsPlayingOrResults || settings.LiveHudShowInMenu;
         var hasSecondaryMonitor = System.Windows.Forms.Screen.AllScreens.Length > 1;
         var useSecondaryMonitor =
@@ -388,6 +395,34 @@ public partial class LiveHudWindow : Window
             Opacity = targetOpacity;
 
         SetVisIfChanged(DragBanner, Visibility.Collapsed);
+
+        // Match compact Pro bar & title row width to 6-column Mania vs 4-column Std/Taiko/Catch (zero Viewbox stretching)
+        var isManiaWide = settings.LiveHudShowHits && settings.LiveHudShowPp && telemetry.ModeInt == 3;
+        ApplyProCanvasWidths(isManiaWide);
+
+        // Song Title + Difficulty header row
+        if (settings.LiveHudShowTitle && !string.IsNullOrWhiteSpace(telemetry.BeatmapTitle))
+        {
+            var titleDisplay = !string.IsNullOrWhiteSpace(telemetry.BeatmapArtist)
+                ? $"{telemetry.BeatmapArtist} - {telemetry.BeatmapTitle}"
+                : telemetry.BeatmapTitle;
+            SetTextIfChanged(SongTitleText, titleDisplay);
+            if (!string.IsNullOrWhiteSpace(telemetry.BeatmapVersion))
+            {
+                SetTextIfChanged(SongVersionText, $"[{telemetry.BeatmapVersion}]");
+                SetVisIfChanged(SongVersionText, Visibility.Visible);
+            }
+            else
+            {
+                SetTextIfChanged(SongVersionText, string.Empty);
+                SetVisIfChanged(SongVersionText, Visibility.Collapsed);
+            }
+            SetVisIfChanged(SongTitleRow, Visibility.Visible);
+        }
+        else
+        {
+            SetVisIfChanged(SongTitleRow, Visibility.Collapsed);
+        }
 
         // Top meta row: Star Rating + Key Count + Mods + Country Rank + Acc/UR
         var stars = telemetry.IsPlayingOrResults
@@ -595,10 +630,6 @@ public partial class LiveHudWindow : Window
                 SetVisIfChanged(ManiaRatioText, Visibility.Collapsed);
             }
         }
-
-        // Match compact Pro bar width to 6-column Mania vs 4-column Std/Taiko/Catch (zero Viewbox stretching)
-        var isManiaWide = settings.LiveHudShowHits && settings.LiveHudShowPp && telemetry.ModeInt == 3;
-        ApplyProCanvasWidths(isManiaWide);
 
         // Live HUD Pro: Always show Early / Late Hit Error Bar when enabled (live during play, centered READY in menu/start)
         if (settings.LiveHudShowHitError && (telemetry.IsPlayingOrResults || settings.LiveHudShowInMenu))
@@ -821,6 +852,13 @@ public partial class LiveHudWindow : Window
         {
             _strainCanvasWidth = targetStrainW;
             StrainCanvas.Width = targetStrainW;
+        }
+
+        var targetTitleMaxW = isManiaWide ? StrainCanvasWidthMania : StrainCanvasWidthStandard;
+        if (Math.Abs(SongTitleRow.MaxWidth - targetTitleMaxW) > 0.5)
+        {
+            SongTitleRow.MaxWidth = targetTitleMaxW;
+            SongVersionText.MaxWidth = isManiaWide ? 132.0 : 104.0;
         }
     }
 

@@ -16,10 +16,10 @@ public static class TosuIngameHudExporter
     private const string MetadataText = """
         Usecase: ingame, obs
         Name: OsuBeatOverlay Live PP HUD
-        Version: 1.3.0
+        Version: 1.3.3
         Author: OsuBeatOverlay
         CompatibleWith: tosu
-        Resolution: 480x220
+        Resolution: 480x240
         """;
 
     public static string EnsureIngameHudAssets(string tosuExePath, AppSettings? settings)
@@ -59,6 +59,7 @@ public static class TosuIngameHudExporter
             accentHue = settings.AccentHue,
             showPp = settings.LiveHudShowPp,
             showHits = settings.LiveHudShowHits,
+            showTitle = settings.LiveHudShowTitle,
             showStrainGraph = settings.LiveHudShowStrainGraph,
             showHitError = settings.LiveHudShowHitError,
             showInMenu = settings.LiveHudShowInMenu,
@@ -118,6 +119,36 @@ public static class TosuIngameHudExporter
               gap: 6px;
               font-variant-numeric: tabular-nums;
             }
+            .song-row {
+              display: flex;
+              align-items: baseline;
+              justify-content: space-between;
+              gap: 6px;
+              max-width: 340px;
+              line-height: 1.2;
+            }
+            .song-row.hidden { display: none; }
+            .song-title {
+              font-size: 11px;
+              font-weight: 700;
+              color: rgba(255, 255, 255, 0.96);
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+              min-width: 0;
+              flex: 1;
+            }
+            .song-ver {
+              font-size: 9.5px;
+              font-weight: 600;
+              color: rgba(224, 207, 216, 0.78);
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+              max-width: 120px;
+              flex-shrink: 0;
+            }
+            .song-ver.hidden { display: none; }
             .meta {
               display: flex;
               align-items: center;
@@ -340,6 +371,10 @@ public static class TosuIngameHudExporter
         <body>
           <div id="wrap" class="wrap">
             <div class="card">
+              <div id="songRow" class="song-row hidden">
+                <span id="songTitle" class="song-title"></span>
+                <span id="songVer" class="song-ver hidden"></span>
+              </div>
               <div id="meta" class="meta hidden">
                 <div class="badges">
                   <span id="starBadge" class="badge hidden">★ 0.00</span>
@@ -436,7 +471,7 @@ public static class TosuIngameHudExporter
 
           <script>
             const $ = (id) => document.getElementById(id);
-            let cfg = { accentHue: 333, showPp: true, showHits: true, showStrainGraph: true, showHitError: true, showInMenu: false, opacity: 0.92 };
+            let cfg = { accentHue: 333, showPp: true, showHits: true, showTitle: true, showStrainGraph: true, showHitError: true, showInMenu: false, opacity: 0.92 };
             let latestData = null;
             let preciseHitErrors = [];
             let cachedStrainKey = '';
@@ -594,11 +629,27 @@ public static class TosuIngameHudExporter
               latestData = d;
               const stateNum = Number(d?.state?.number ?? 0);
               const isPlayingOrResults = stateNum === 2 || stateNum === 7;
-              const anySection = cfg.showPp || cfg.showHits || cfg.showStrainGraph || cfg.showHitError;
+              const anySection = cfg.showPp || cfg.showHits || cfg.showTitle || cfg.showStrainGraph || cfg.showHitError;
               const shouldShow = anySection && (isPlayingOrResults || cfg.showInMenu);
 
               $('wrap').classList.toggle('visible', shouldShow);
               if (!shouldShow) return;
+
+              const bmTitle = String(d?.beatmap?.title ?? '').trim();
+              const bmArtist = String(d?.beatmap?.artist ?? '').trim();
+              const bmVer = String(d?.beatmap?.version ?? '').trim();
+              if (cfg.showTitle && bmTitle) {
+                $('songTitle').textContent = bmArtist ? `${bmArtist} - ${bmTitle}` : bmTitle;
+                if (bmVer) {
+                  $('songVer').textContent = `[${bmVer}]`;
+                  $('songVer').classList.remove('hidden');
+                } else {
+                  $('songVer').classList.add('hidden');
+                }
+                $('songRow').classList.remove('hidden');
+              } else {
+                $('songRow').classList.add('hidden');
+              }
 
               const rs = d?.resultsScreen;
               const hasResults = stateNum === 7 && rs && (Number(rs.score || 0) > 0 || Number(rs.accuracy || 0) > 0 || Number(rs?.pp?.current || 0) > 0);

@@ -9,11 +9,13 @@ import {
   HardDrive,
   Heart,
   History,
+  LogOut,
   Pause,
   Play,
   RefreshCw,
   RotateCcw,
   Search,
+  Skull,
   Sparkles,
   Target,
   TrendingUp,
@@ -90,9 +92,22 @@ function getGradeStyle(rank: string): { label: string; className: string } {
       return { label: 'C', className: 'bg-purple-500/25 text-purple-300 border-purple-400/50' };
     case 'D':
       return { label: 'D', className: 'bg-red-500/25 text-red-300 border-red-400/50' };
+    case 'Q':
+      return { label: 'Q', className: 'bg-amber-500/20 text-amber-200 border-amber-400/55' };
+    case 'R':
+      return { label: 'R', className: 'bg-sky-500/20 text-sky-200 border-sky-400/55' };
     default:
-      return { label: 'F', className: 'bg-rose-600/25 text-rose-300 border-rose-500/50' };
+      return { label: 'F', className: 'bg-rose-600/25 text-rose-300 border-rose-500/55' };
   }
+}
+
+function resolveSessionOutcome(p: SessionRecordedPlay): 'Pass' | 'Fail' | 'Quit' | 'Retry' {
+  const raw = (p.outcome || '').toLowerCase();
+  if (raw === 'pass') return 'Pass';
+  if (raw === 'fail') return 'Fail';
+  if (raw === 'quit') return 'Quit';
+  if (raw === 'retry') return 'Retry';
+  return p.passed ? 'Pass' : 'Quit';
 }
 
 function formatRelativeTime(iso: string, lang: LangCode): string {
@@ -318,6 +333,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   );
   const [subTab, setSubTab] = useState<'recent' | 'best' | 'local'>('recent');
   const [includeFails, setIncludeFails] = useState(true);
+  const [sessionOutcomeFilter, setSessionOutcomeFilter] = useState<'all' | 'Pass' | 'Fail' | 'Quit' | 'Retry'>('all');
 
   React.useEffect(() => {
     if (!usernameInput) {
@@ -443,6 +459,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {sc.perfect && (
               <span className="shrink-0 px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-400/20 text-amber-200 border border-amber-300/50">
                 FC
+              </span>
+            )}
+            {(!sc.passed || sc.rank.toUpperCase() === 'F') && (
+              <span
+                title={
+                  lang === 'vi'
+                    ? 'osu.ppy.sh gộp cả Fail và Quit thành F (xem phân tách chính xác Fail vs Quit ở mục Phiên chơi hôm nay phía trên)'
+                    : 'osu.ppy.sh marks both fails and quits as F (see exact Fail vs Quit in Today\'s Session above)'
+                }
+                className="shrink-0 px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-rose-500/20 text-rose-300 border border-rose-400/45"
+              >
+                FAIL / QUIT
               </span>
             )}
             {owned && (
@@ -891,10 +919,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div className="text-base font-extrabold text-white tabular-nums mt-0.5">
                   {sessionSummary.totalPlays}
                 </div>
-                <div className="text-[10px] tabular-nums mt-0.5 flex items-center gap-1.5">
+                <div className="text-[10px] tabular-nums mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                   <span className="text-emerald-300 font-bold">{sessionSummary.passCount} Pass</span>
-                  <span className="text-white/30">/</span>
-                  <span className="text-rose-300/90 font-semibold">{sessionSummary.failOrRetryCount} Retry</span>
+                  <span className="text-white/25">·</span>
+                  <span className="text-rose-300 font-bold">{sessionSummary.failCount ?? 0} Fail</span>
+                  <span className="text-white/25">·</span>
+                  <span className="text-amber-300 font-bold">
+                    {sessionSummary.quitCount ?? Math.max(0, sessionSummary.failOrRetryCount - (sessionSummary.failCount ?? 0) - (sessionSummary.retryCount ?? 0))} Quit
+                  </span>
+                  {(sessionSummary.retryCount ?? 0) > 0 && (
+                    <>
+                      <span className="text-white/25">·</span>
+                      <span className="text-sky-300 font-bold">{sessionSummary.retryCount} Retry</span>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -963,41 +1001,118 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             )}
 
-            {/* Compact Live Session Plays Strip (if recorded today via tosu) */}
+            {/* Compact Live Session Plays Strip (distinct PASS / FAIL / QUIT / RETRY badges + filter) */}
             {sessionSummary.plays.length > 0 && (
-              <div className="pt-1 border-t border-white/8 space-y-1.5">
-                <div className="text-[10.5px] font-bold text-white/60">{t.sessionRecordedSection}</div>
-                <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
-                  {sessionSummary.plays.slice(0, 8).map((p: SessionRecordedPlay, idx: number) => {
-                    const gr = getGradeStyle(p.grade);
-                    return (
-                      <div
-                        key={`${p.beatmapId}-${p.playedAt}-${idx}`}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-black/30 border border-white/8 px-2.5 py-1.5 text-[11px]"
+              <div className="pt-1 border-t border-white/8 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[10.5px] font-bold text-white/60">{t.sessionRecordedSection}</div>
+                  <div className="flex items-center gap-1 bg-black/35 p-0.5 rounded-lg border border-white/10">
+                    {(
+                      [
+                        { id: 'all', label: t.sessionFilterAll, activeCls: 'bg-white/20 text-white' },
+                        { id: 'Pass', label: t.sessionOutcomePass, activeCls: 'bg-emerald-500/30 text-emerald-200' },
+                        { id: 'Fail', label: t.sessionOutcomeFail, activeCls: 'bg-rose-500/30 text-rose-200' },
+                        { id: 'Quit', label: t.sessionOutcomeQuit, activeCls: 'bg-amber-500/30 text-amber-200' },
+                        { id: 'Retry', label: t.sessionOutcomeRetry, activeCls: 'bg-sky-500/30 text-sky-200' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setSessionOutcomeFilter(f.id)}
+                        className={`px-2 py-0.5 rounded text-[9.5px] font-extrabold transition-colors ${
+                          sessionOutcomeFilter === f.id
+                            ? f.activeCls
+                            : 'text-white/50 hover:text-white/85'
+                        }`}
                       >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className={`w-6 h-6 rounded border flex items-center justify-center font-black text-[10px] shrink-0 ${gr.className}`}
-                          >
-                            {gr.label}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="font-bold text-white truncate">
-                              {p.title}
-                              {p.version && <span className="text-white/55 font-medium ml-1">[{p.version}]</span>}
-                            </div>
-                            <div className="text-[10px] text-white/50 tabular-nums">
-                              ★ {p.stars.toFixed(2)} {p.mods ? `+${p.mods}` : ''} · {p.accuracy.toFixed(2)}% ·{' '}
-                              {p.countMiss} miss · {formatRelativeTime(p.playedAt, lang)}
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
+                  {sessionSummary.plays
+                    .filter((p) => sessionOutcomeFilter === 'all' || resolveSessionOutcome(p) === sessionOutcomeFilter)
+                    .slice(0, 15)
+                    .map((p: SessionRecordedPlay, idx: number) => {
+                      const outcome = resolveSessionOutcome(p);
+                      const gr = getGradeStyle(
+                        outcome === 'Fail' ? 'F' : outcome === 'Quit' ? 'Q' : outcome === 'Retry' ? 'R' : p.grade
+                      );
+                      const progPct = p.progressPercent ?? 0;
+
+                      const rowBorderCls =
+                        outcome === 'Fail'
+                          ? 'border-rose-500/25 hover:border-rose-400/45'
+                          : outcome === 'Quit'
+                            ? 'border-amber-400/25 hover:border-amber-400/45'
+                            : outcome === 'Retry'
+                              ? 'border-sky-400/25 hover:border-sky-400/45'
+                              : 'border-emerald-400/25 hover:border-osu-accent/50';
+
+                      return (
+                        <div
+                          key={`${p.beatmapId}-${p.playedAt}-${idx}`}
+                          onClick={() => {
+                            if (p.beatmapsetId > 0) onInspectById(p.beatmapsetId, p.beatmapId);
+                          }}
+                          className={`flex items-center justify-between gap-2 rounded-lg bg-black/30 border px-2.5 py-1.5 text-[11px] transition-colors ${rowBorderCls} ${
+                            p.beatmapsetId > 0 ? 'cursor-pointer hover:bg-white/[0.04]' : ''
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-6 h-6 rounded border flex items-center justify-center font-black text-[10px] shrink-0 ${gr.className}`}
+                              title={outcome}
+                            >
+                              {outcome === 'Fail' ? (
+                                <Skull className="w-3.5 h-3.5" />
+                              ) : outcome === 'Quit' ? (
+                                <LogOut className="w-3.5 h-3.5" />
+                              ) : outcome === 'Retry' ? (
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              ) : (
+                                gr.label
+                              )}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-bold text-white truncate">
+                                {p.artist ? `${p.artist} - ${p.title}` : p.title}
+                                {p.version && <span className="text-white/55 font-medium ml-1">[{p.version}]</span>}
+                              </div>
+                              <div className="text-[10px] text-white/50 tabular-nums">
+                                ★ {p.stars.toFixed(2)} {p.mods ? `+${p.mods}` : ''} · {p.accuracy.toFixed(2)}% ·{' '}
+                                {p.countMiss} miss
+                                {!p.passed && progPct > 0 ? ` · ${progPct}%` : ''} · {formatRelativeTime(p.playedAt, lang)}
+                              </div>
                             </div>
                           </div>
+                          <div className="shrink-0 flex items-center gap-1.5 tabular-nums">
+                            {outcome === 'Pass' ? (
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-200 border border-emerald-400/45 font-extrabold text-[10.5px]">
+                                {p.pp > 0 ? `${Math.round(p.pp)}pp` : t.sessionOutcomePass}
+                              </span>
+                            ) : outcome === 'Fail' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/50 font-extrabold text-[10px]">
+                                {t.sessionOutcomeFail}
+                                {progPct > 0 ? ` ${progPct}%` : ''}
+                              </span>
+                            ) : outcome === 'Quit' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-200 border border-amber-400/50 font-extrabold text-[10px]">
+                                {t.sessionOutcomeQuit}
+                                {progPct > 0 ? ` ${progPct}%` : ''}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-200 border border-sky-400/50 font-extrabold text-[10px]">
+                                {t.sessionOutcomeRetry}
+                                {progPct > 0 ? ` ${progPct}%` : ''}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <div className="shrink-0 font-extrabold text-osu-accent tabular-nums">
-                          {p.passed && p.pp > 0 ? `${Math.round(p.pp)}pp` : p.passed ? 'PASS' : 'RETRY'}
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
                 </div>
               </div>
             )}

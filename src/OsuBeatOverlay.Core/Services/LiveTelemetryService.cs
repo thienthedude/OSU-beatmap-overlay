@@ -554,8 +554,16 @@ public sealed class LiveTelemetryService : IDisposable
             meanHitErrorMs = 0;
         }
 
-        // Parse score, fail flag, grade, and profile snapshot (for Session Tracker & Country Ranking)
+        // Parse score, fail flag, live HP, grade, and profile snapshot (for Session Tracker & Country Ranking)
         var isFailed = playEl.TryGetProperty("failed", out var failedEl) && failedEl.ValueKind == JsonValueKind.True;
+        var healthHp = -1.0;
+        if (playEl.TryGetProperty("healthBar", out var hpEl) && hpEl.ValueKind == JsonValueKind.Object)
+        {
+            if (hpEl.TryGetProperty("normal", out var normEl) && normEl.ValueKind == JsonValueKind.Number && normEl.TryGetDouble(out var normHp))
+                healthHp = normHp;
+            else if (hpEl.TryGetProperty("smooth", out var smEl) && smEl.ValueKind == JsonValueKind.Number && smEl.TryGetDouble(out var smHp))
+                healthHp = smHp;
+        }
         var score = GetLong(activeScoreEl, "score");
         var grade = string.Empty;
         if (activeScoreEl.TryGetProperty("rank", out var rankEl))
@@ -665,6 +673,7 @@ public sealed class LiveTelemetryService : IDisposable
             HitErrors = hitErrors,
             MeanHitErrorMs = Math.Round(meanHitErrorMs, 1),
             IsFailed = isFailed,
+            HealthHp = healthHp >= 0 ? Math.Round(healthHp, 2) : -1,
             Score = score,
             Grade = grade,
             ProfileName = profileName,
@@ -954,6 +963,14 @@ public sealed class LiveTelemetryService : IDisposable
         var score = GetLong(gpEl, "score");
         var profileName = GetString(gpEl, "name");
         var grade = string.Empty;
+        var healthHp = -1.0;
+        if (gpEl.TryGetProperty("hp", out var gHpEl) && gHpEl.ValueKind == JsonValueKind.Object)
+        {
+            if (gHpEl.TryGetProperty("normal", out var nEl) && nEl.ValueKind == JsonValueKind.Number && nEl.TryGetDouble(out var nHp))
+                healthHp = nHp;
+            else if (gHpEl.TryGetProperty("smooth", out var sEl2) && sEl2.ValueKind == JsonValueKind.Number && sEl2.TryGetDouble(out var sHp))
+                healthHp = sHp;
+        }
 
         int geki = 0, c300 = 0, katu = 0, c100 = 0, c50 = 0, miss = 0, sb = 0;
         double ur = 0;
@@ -996,6 +1013,7 @@ public sealed class LiveTelemetryService : IDisposable
             StrainPoints = strainPoints,
             HitErrors = hitErrors,
             MeanHitErrorMs = Math.Round(meanHitErrorMs, 1),
+            HealthHp = healthHp >= 0 ? Math.Round(healthHp, 2) : -1,
             Score = score,
             Grade = grade,
             ProfileName = profileName,

@@ -42,6 +42,7 @@ public sealed class LiveGameplayTelemetry
 
     // Live gameplay score outcome & player profile snapshot
     public bool IsFailed { get; set; }
+    public double HealthHp { get; set; } = -1; // -1 = unknown, 0..100+ = live HP bar
     public long Score { get; set; }
     public string Grade { get; set; } = string.Empty;
     public string ProfileName { get; set; } = string.Empty;
