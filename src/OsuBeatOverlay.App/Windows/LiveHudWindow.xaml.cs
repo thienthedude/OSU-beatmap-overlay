@@ -12,11 +12,13 @@ namespace OsuBeatOverlay.App.Windows;
 
 public partial class LiveHudWindow : Window
 {
-    private const double HitErrorCanvasWidth = 180.0;
+    private const double HitErrorCanvasWidthStandard = 156.0;
+    private const double HitErrorCanvasWidthMania = 224.0;
     private const double HitErrorCanvasHeight = 14.0;
     private const double HitErrorMaxRangeMs = 65.0;
     private const int HitErrorPoolSize = 32;
-    private const double StrainCanvasWidth = 260.0;
+    private const double StrainCanvasWidthStandard = 264.0;
+    private const double StrainCanvasWidthMania = 340.0;
     private const double StrainCanvasHeight = 26.0;
 
     // Preview strain profile shown ONLY when Drag-Unlock is open without an active map loaded
@@ -67,19 +69,26 @@ public partial class LiveHudWindow : Window
     private SolidColorBrush _dragBannerBg = Freeze(System.Windows.Media.Color.FromArgb(0x38, 0xFF, 0x66, 0xAB));
 
     // Pooled Hit Error visuals (allocated once in constructor -> 0 allocations during gameplay)
+    private readonly System.Windows.Shapes.Rectangle _hitErrorTrack;
+    private readonly System.Windows.Shapes.Rectangle _hitErrorGoodBand;
+    private readonly System.Windows.Shapes.Rectangle _hitErrorPerfBand;
+    private readonly System.Windows.Shapes.Rectangle _hitErrorCenterTick;
     private readonly System.Windows.Shapes.Rectangle[] _hitErrorTicks = new System.Windows.Shapes.Rectangle[HitErrorPoolSize];
     private readonly Ellipse _hitErrorMeanDot;
+    private double _hitErrorCanvasWidth = HitErrorCanvasWidthStandard;
     private double[]? _lastHitErrorRef;
     private double _lastHitErrorMean = double.NaN;
     private int _lastHitErrorLen = -1;
 
-    // Pooled Strain Graph visuals (Polygon + top accent contour rebuilt ONLY when beatmap changes)
+    // Pooled Strain Graph visuals (Polygon + top accent contour rebuilt ONLY when beatmap or mode width changes)
     private readonly Polygon _strainUpcomingPoly;
     private readonly Polygon _strainPlayedPoly;
     private readonly Polyline _strainContourLine;
     private readonly RectangleGeometry _strainPlayedClip;
     private readonly System.Windows.Shapes.Rectangle _strainPlayheadLine;
+    private double _strainCanvasWidth = StrainCanvasWidthStandard;
     private double[]? _cachedStrainRef;
+    private double _cachedStrainWidth = -1;
     private double _lastStrainPlayheadX = -1;
 
     private int _lastPosX = int.MinValue;
@@ -106,49 +115,39 @@ public partial class LiveHudWindow : Window
         InitializeComponent();
 
         // Pre-build static pooled visual trees for Hit Error Bar & Strain Graph
-        var centerX = HitErrorCanvasWidth / 2.0;
-
-        var track = new System.Windows.Shapes.Rectangle
+        _hitErrorTrack = new System.Windows.Shapes.Rectangle
         {
-            Width = HitErrorCanvasWidth,
             Height = 3.5,
             Fill = BrushErrorTrack,
             RadiusX = 1.75,
             RadiusY = 1.75,
         };
-        Canvas.SetTop(track, (HitErrorCanvasHeight - 3.5) / 2.0);
-        HitErrorCanvas.Children.Add(track);
+        Canvas.SetTop(_hitErrorTrack, (HitErrorCanvasHeight - 3.5) / 2.0);
+        HitErrorCanvas.Children.Add(_hitErrorTrack);
 
-        var goodW = Math.Min(HitErrorCanvasWidth, (40.0 / HitErrorMaxRangeMs) * HitErrorCanvasWidth);
-        var goodBand = new System.Windows.Shapes.Rectangle
+        _hitErrorGoodBand = new System.Windows.Shapes.Rectangle
         {
-            Width = goodW,
             Height = 3.5,
             Fill = BrushErrorBandGood,
             RadiusX = 1.75,
             RadiusY = 1.75,
         };
-        Canvas.SetLeft(goodBand, centerX - goodW / 2.0);
-        Canvas.SetTop(goodBand, (HitErrorCanvasHeight - 3.5) / 2.0);
-        HitErrorCanvas.Children.Add(goodBand);
+        Canvas.SetTop(_hitErrorGoodBand, (HitErrorCanvasHeight - 3.5) / 2.0);
+        HitErrorCanvas.Children.Add(_hitErrorGoodBand);
 
-        var perfW = Math.Min(HitErrorCanvasWidth, (16.5 / HitErrorMaxRangeMs) * HitErrorCanvasWidth);
-        var perfBand = new System.Windows.Shapes.Rectangle
+        _hitErrorPerfBand = new System.Windows.Shapes.Rectangle
         {
-            Width = perfW,
             Height = 3.5,
             Fill = BrushErrorBandPerfect,
             RadiusX = 1.75,
             RadiusY = 1.75,
         };
-        Canvas.SetLeft(perfBand, centerX - perfW / 2.0);
-        Canvas.SetTop(perfBand, (HitErrorCanvasHeight - 3.5) / 2.0);
-        HitErrorCanvas.Children.Add(perfBand);
+        Canvas.SetTop(_hitErrorPerfBand, (HitErrorCanvasHeight - 3.5) / 2.0);
+        HitErrorCanvas.Children.Add(_hitErrorPerfBand);
 
-        var centerTick = new System.Windows.Shapes.Rectangle { Width = 1.6, Height = 12, Fill = BrushErrorCenter };
-        Canvas.SetLeft(centerTick, centerX - 0.8);
-        Canvas.SetTop(centerTick, 1);
-        HitErrorCanvas.Children.Add(centerTick);
+        _hitErrorCenterTick = new System.Windows.Shapes.Rectangle { Width = 1.6, Height = 12, Fill = BrushErrorCenter };
+        Canvas.SetTop(_hitErrorCenterTick, 1);
+        HitErrorCanvas.Children.Add(_hitErrorCenterTick);
 
         for (var i = 0; i < HitErrorPoolSize; i++)
         {
@@ -164,9 +163,10 @@ public partial class LiveHudWindow : Window
         }
 
         _hitErrorMeanDot = new Ellipse { Width = 5.5, Height = 5.5, Fill = BrushWhiteText };
-        Canvas.SetLeft(_hitErrorMeanDot, centerX - 2.75);
         Canvas.SetTop(_hitErrorMeanDot, (HitErrorCanvasHeight - 5.5) / 2.0);
         HitErrorCanvas.Children.Add(_hitErrorMeanDot);
+
+        ApplyProCanvasWidths(isManiaWide: false);
 
         _strainUpcomingPoly = new Polygon
         {
@@ -596,6 +596,10 @@ public partial class LiveHudWindow : Window
             }
         }
 
+        // Match compact Pro bar width to 6-column Mania vs 4-column Std/Taiko/Catch (zero Viewbox stretching)
+        var isManiaWide = settings.LiveHudShowHits && settings.LiveHudShowPp && telemetry.ModeInt == 3;
+        ApplyProCanvasWidths(isManiaWide);
+
         // Live HUD Pro: Always show Early / Late Hit Error Bar when enabled (live during play, centered READY in menu/start)
         if (settings.LiveHudShowHitError && (telemetry.IsPlayingOrResults || settings.LiveHudShowInMenu))
         {
@@ -677,8 +681,8 @@ public partial class LiveHudWindow : Window
         _lastHitErrorLen = n;
         _lastHitErrorMean = meanMs;
 
-        const double centerX = HitErrorCanvasWidth / 2.0;
-        const double halfUsable = centerX - 2.5;
+        var centerX = _hitErrorCanvasWidth / 2.0;
+        var halfUsable = centerX - 2.5;
 
         for (var i = 0; i < HitErrorPoolSize; i++)
         {
@@ -738,13 +742,14 @@ public partial class LiveHudWindow : Window
         var count = points.Length;
         if (count < 2) return;
 
-        // Rebuild Polygon + top Contour Polyline ONLY when beatmap strain array reference changes (once per song!)
-        if (!ReferenceEquals(points, _cachedStrainRef))
+        // Rebuild Polygon + top Contour Polyline ONLY when beatmap strain array or mode width changes
+        if (!ReferenceEquals(points, _cachedStrainRef) || Math.Abs(_strainCanvasWidth - _cachedStrainWidth) > 0.5)
         {
             _cachedStrainRef = points;
+            _cachedStrainWidth = _strainCanvasWidth;
             _lastStrainPlayheadX = -1;
 
-            var stepX = StrainCanvasWidth / (count - 1);
+            var stepX = _strainCanvasWidth / (count - 1);
             var polyPts = new PointCollection(count + 2) { new System.Windows.Point(0, StrainCanvasHeight) };
             var linePts = new PointCollection(count);
             for (var i = 0; i < count; i++)
@@ -755,7 +760,7 @@ public partial class LiveHudWindow : Window
                 polyPts.Add(pt);
                 linePts.Add(pt);
             }
-            polyPts.Add(new System.Windows.Point(StrainCanvasWidth, StrainCanvasHeight));
+            polyPts.Add(new System.Windows.Point(_strainCanvasWidth, StrainCanvasHeight));
             polyPts.Freeze();
             linePts.Freeze();
 
@@ -764,7 +769,7 @@ public partial class LiveHudWindow : Window
             _strainContourLine.Points = linePts;
         }
 
-        var playheadX = Math.Clamp(progressRatio, 0.0, 1.0) * StrainCanvasWidth;
+        var playheadX = Math.Clamp(progressRatio, 0.0, 1.0) * _strainCanvasWidth;
         if (Math.Abs(playheadX - _lastStrainPlayheadX) < 0.4)
             return;
 
@@ -774,12 +779,48 @@ public partial class LiveHudWindow : Window
             _strainPlayedClip.Rect = new Rect(0, 0, playheadX, StrainCanvasHeight);
             SetVisIfChanged(_strainPlayedPoly, Visibility.Visible);
             SetVisIfChanged(_strainPlayheadLine, Visibility.Visible);
-            Canvas.SetLeft(_strainPlayheadLine, Math.Clamp(playheadX - 0.9, 0, StrainCanvasWidth - 1.8));
+            Canvas.SetLeft(_strainPlayheadLine, Math.Clamp(playheadX - 0.9, 0, _strainCanvasWidth - 1.8));
         }
         else
         {
             SetVisIfChanged(_strainPlayedPoly, Visibility.Collapsed);
             SetVisIfChanged(_strainPlayheadLine, Visibility.Collapsed);
+        }
+    }
+
+    private void ApplyProCanvasWidths(bool isManiaWide)
+    {
+        var targetErrW = isManiaWide ? HitErrorCanvasWidthMania : HitErrorCanvasWidthStandard;
+        var targetStrainW = isManiaWide ? StrainCanvasWidthMania : StrainCanvasWidthStandard;
+
+        if (Math.Abs(_hitErrorCanvasWidth - targetErrW) > 0.5 || Math.Abs(_hitErrorTrack.Width - targetErrW) > 0.5)
+        {
+            _hitErrorCanvasWidth = targetErrW;
+            HitErrorCanvas.Width = targetErrW;
+
+            var centerX = targetErrW / 2.0;
+            _hitErrorTrack.Width = targetErrW;
+
+            var goodW = Math.Min(targetErrW, (40.0 / HitErrorMaxRangeMs) * targetErrW);
+            _hitErrorGoodBand.Width = goodW;
+            Canvas.SetLeft(_hitErrorGoodBand, centerX - goodW / 2.0);
+
+            var perfW = Math.Min(targetErrW, (16.5 / HitErrorMaxRangeMs) * targetErrW);
+            _hitErrorPerfBand.Width = perfW;
+            Canvas.SetLeft(_hitErrorPerfBand, centerX - perfW / 2.0);
+
+            Canvas.SetLeft(_hitErrorCenterTick, centerX - 0.8);
+            Canvas.SetLeft(_hitErrorMeanDot, centerX - 2.75);
+
+            // Force re-layout of ticks on next update
+            _lastHitErrorRef = null;
+            _lastHitErrorLen = -1;
+        }
+
+        if (Math.Abs(_strainCanvasWidth - targetStrainW) > 0.5 || Math.Abs(StrainCanvas.Width - targetStrainW) > 0.5)
+        {
+            _strainCanvasWidth = targetStrainW;
+            StrainCanvas.Width = targetStrainW;
         }
     }
 

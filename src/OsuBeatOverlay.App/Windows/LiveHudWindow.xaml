@@ -12,6 +12,7 @@
         IsHitTestVisible="False"
         TextOptions.TextFormattingMode="Display">
     <Border x:Name="HudCard"
+            MaxWidth="440"
             Background="#E6130E14"
             BorderBrush="#80FF66AB"
             BorderThickness="1.2"
@@ -261,7 +262,7 @@
                     </StackPanel>
                 </StackPanel>
 
-                <!-- Live HUD Pro: Responsive Early / Late Hit Error Bar -->
+                <!-- Live HUD Pro: Crisp Compact Early / Late Hit Error Bar (no Viewbox distortion) -->
                 <Border x:Name="HitErrorSection"
                         Margin="0,7,0,0"
                         Background="#18FFFFFF"
@@ -284,16 +285,13 @@
                                    FontWeight="ExtraBold"
                                    VerticalAlignment="Center"
                                    Margin="0,0,5,0" />
-                        <Viewbox Grid.Column="1"
-                                 Stretch="Fill"
-                                 Height="14"
-                                 MinWidth="128"
-                                 VerticalAlignment="Center">
-                            <Canvas x:Name="HitErrorCanvas"
-                                    Height="14"
-                                    Width="180"
-                                    ClipToBounds="True" />
-                        </Viewbox>
+                        <Canvas x:Name="HitErrorCanvas"
+                                Grid.Column="1"
+                                Height="14"
+                                Width="156"
+                                HorizontalAlignment="Center"
+                                ClipToBounds="True"
+                                VerticalAlignment="Center" />
                         <TextBlock Text="LATE"
                                    Grid.Column="2"
                                    Foreground="#CCFB7185"
@@ -314,14 +312,14 @@
                     </Grid>
                 </Border>
 
-                <!-- Live HUD Pro: Responsive Difficulty Strain Graph with contour & live playhead -->
+                <!-- Live HUD Pro: Crisp Compact Difficulty Strain Graph with contour & live playhead -->
                 <Border x:Name="StrainSection"
                         Margin="0,6,0,0"
                         Background="#18FFFFFF"
                         BorderBrush="#1EFFFFFF"
                         BorderThickness="1"
                         CornerRadius="6"
-                        Padding="5,3,5,3"
+                        Padding="6,3,6,4"
                         Visibility="Collapsed">
                     <StackPanel>
                         <DockPanel Margin="0,0,0,2" LastChildFill="False">
@@ -338,12 +336,11 @@
                                        FontWeight="Bold"
                                        Typography.NumeralAlignment="Tabular" />
                         </DockPanel>
-                        <Viewbox Stretch="Fill" Height="26" MinWidth="220">
-                            <Canvas x:Name="StrainCanvas"
-                                    Height="26"
-                                    Width="260"
-                                    ClipToBounds="True" />
-                        </Viewbox>
+                        <Canvas x:Name="StrainCanvas"
+                                Height="26"
+                                Width="264"
+                                HorizontalAlignment="Center"
+                                ClipToBounds="True" />
                     </StackPanel>
                 </Border>
             </StackPanel>
