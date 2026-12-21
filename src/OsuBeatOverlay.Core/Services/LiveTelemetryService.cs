@@ -7,6 +7,24 @@ namespace OsuBeatOverlay.Core.Services;
 
 public sealed class LiveTelemetryService : IDisposable
 {
+    private sealed class PreciseHitErrorSnapshot
+    {
+        public static readonly PreciseHitErrorSnapshot Empty = new([], 0, 0, double.NaN);
+
+        public double[] Errors { get; }
+        public double MeanMs { get; }
+        public int RawCount { get; }
+        public double LastValue { get; }
+
+        public PreciseHitErrorSnapshot(double[] errors, double meanMs, int rawCount, double lastValue)
+        {
+            Errors = errors;
+            MeanMs = meanMs;
+            RawCount = rawCount;
+            LastValue = lastValue;
+        }
+    }
+
     private readonly object _lock = new();
     private static readonly object StrainCacheLock = new();
     private static string _cachedStrainKey = string.Empty;
@@ -17,13 +35,16 @@ public sealed class LiveTelemetryService : IDisposable
     private string _baseEndpoint = "http://127.0.0.1:24050";
     private LiveGameplayTelemetry _latest = LiveGameplayTelemetry.Disconnected;
     private volatile bool _isSocketConnected;
+    private volatile bool _isPreciseConnected;
     private volatile string _activeSource = string.Empty;
+    private volatile PreciseHitErrorSnapshot _preciseHitErrors = PreciseHitErrorSnapshot.Empty;
 
     public event Action<LiveGameplayTelemetry>? TelemetryUpdated;
     public event Action<bool, string>? ConnectionStateChanged;
 
     public LiveGameplayTelemetry Latest => _latest;
     public bool IsConnected => _isSocketConnected || _latest.Connected;
+    public bool IsPreciseConnected => _isPreciseConnected;
     public string ActiveSource => !string.IsNullOrEmpty(_activeSource) ? _activeSource : _latest.SourceName;
 
     public void Configure(bool enabled, string endpoint)
@@ -73,23 +94,23 @@ public sealed class LiveTelemetryService : IDisposable
     private async Task RunReconnectLoopAsync(string baseUrl, CancellationToken ct)
     {
         var wsBase = ToWebSocketBase(baseUrl);
-        var endpoints = new (string Source, Uri Uri)[]
+        var endpoints = new (string Source, Uri Uri, Uri? PreciseUri)[]
         {
-            ("tosu v2", new Uri($"{wsBase}/websocket/v2")),
-            ("gosumemory", new Uri($"{wsBase}/ws")),
+            ("tosu v2", new Uri($"{wsBase}/websocket/v2"), new Uri($"{wsBase}/websocket/v2/precise")),
+            ("gosumemory", new Uri($"{wsBase}/ws"), null),
         };
 
         while (!ct.IsCancellationRequested)
         {
             var connectedAny = false;
-            foreach (var (source, uri) in endpoints)
+            foreach (var (source, uri, preciseUri) in endpoints)
             {
                 if (ct.IsCancellationRequested)
                     break;
 
                 try
                 {
-                    await ConnectAndStreamAsync(source, uri, ct);
+                    await ConnectAndStreamAsync(source, uri, preciseUri, ct);
                     connectedAny = true;
                     break;
                 }
@@ -119,7 +140,7 @@ public sealed class LiveTelemetryService : IDisposable
         }
     }
 
-    private async Task ConnectAndStreamAsync(string sourceName, Uri uri, CancellationToken ct)
+    private async Task ConnectAndStreamAsync(string sourceName, Uri uri, Uri? preciseUri, CancellationToken ct)
     {
         using var ws = new ClientWebSocket();
         ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(10);
@@ -137,47 +158,199 @@ public sealed class LiveTelemetryService : IDisposable
             ConnectionStateChanged?.Invoke(true, sourceName);
         }
 
-        var buffer = new byte[65536];
+        // Launch companion /websocket/v2/precise subscriber for real-time hitErrors in tosu v2
+        using var preciseCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task? preciseTask = preciseUri is not null
+            ? Task.Run(() => RunPreciseHitErrorLoopAsync(preciseUri, preciseCts.Token))
+            : null;
+
+        try
+        {
+            var buffer = new byte[65536];
+            using var ms = new MemoryStream();
+
+            while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+            {
+                ms.SetLength(0);
+                WebSocketReceiveResult result;
+                do
+                {
+                    result = await ws.ReceiveAsync(buffer, ct);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                        return;
+
+                    if (result.Count > 0)
+                        ms.Write(buffer, 0, result.Count);
+                } while (!result.EndOfMessage);
+
+                if (result.MessageType != WebSocketMessageType.Text || ms.Length == 0)
+                    continue;
+
+                try
+                {
+                    var json = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+                    var preciseSnap = _preciseHitErrors;
+                    var parsed = ParseTelemetryJson(
+                        json,
+                        sourceName,
+                        preciseHitErrors: preciseSnap.Errors,
+                        preciseMeanMs: preciseSnap.MeanMs,
+                        preciseConnected: _isPreciseConnected);
+
+                    if (parsed is not null)
+                    {
+                        if (!parsed.IsPlayingOrResults && _preciseHitErrors.Errors.Length > 0)
+                        {
+                            _preciseHitErrors = PreciseHitErrorSnapshot.Empty;
+                        }
+
+                        _latest = parsed;
+                        TelemetryUpdated?.Invoke(parsed);
+                    }
+                }
+                catch
+                {
+                    // Ignore malformed frame
+                }
+            }
+        }
+        finally
+        {
+            preciseCts.Cancel();
+            _isPreciseConnected = false;
+            _preciseHitErrors = PreciseHitErrorSnapshot.Empty;
+            if (preciseTask is not null)
+            {
+                try { await preciseTask; } catch { }
+            }
+        }
+    }
+
+    private async Task RunPreciseHitErrorLoopAsync(Uri preciseUri, CancellationToken ct)
+    {
+        var buffer = new byte[32768];
         using var ms = new MemoryStream();
 
-        while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+        while (!ct.IsCancellationRequested)
         {
-            ms.SetLength(0);
-            WebSocketReceiveResult result;
-            do
-            {
-                result = await ws.ReceiveAsync(buffer, ct);
-                if (result.MessageType == WebSocketMessageType.Close)
-                    return;
-
-                if (result.Count > 0)
-                    ms.Write(buffer, 0, result.Count);
-            } while (!result.EndOfMessage);
-
-            if (result.MessageType != WebSocketMessageType.Text || ms.Length == 0)
-                continue;
-
             try
             {
-                var json = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
-                var parsed = ParseTelemetryJson(json, sourceName);
-                if (parsed is not null)
+                using var ws = new ClientWebSocket();
+                ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(10);
+
+                using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                connectCts.CancelAfter(TimeSpan.FromSeconds(3));
+                await ws.ConnectAsync(preciseUri, connectCts.Token);
+                _isPreciseConnected = true;
+
+                while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
                 {
-                    _latest = parsed;
-                    TelemetryUpdated?.Invoke(parsed);
+                    ms.SetLength(0);
+                    WebSocketReceiveResult result;
+                    do
+                    {
+                        result = await ws.ReceiveAsync(buffer, ct);
+                        if (result.MessageType == WebSocketMessageType.Close)
+                            break;
+
+                        if (result.Count > 0)
+                            ms.Write(buffer, 0, result.Count);
+                    } while (!result.EndOfMessage);
+
+                    if (result.MessageType == WebSocketMessageType.Close)
+                        break;
+
+                    if (result.MessageType != WebSocketMessageType.Text || ms.Length == 0)
+                        continue;
+
+                    try
+                    {
+                        var json = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+                        var prev = _preciseHitErrors;
+                        var next = ParsePreciseSnapshotIfChanged(json, prev);
+                        if (!ReferenceEquals(next, prev))
+                        {
+                            _preciseHitErrors = next;
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore malformed precise frame
+                    }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                break;
             }
             catch
             {
-                // Ignore malformed frame
+                // Companion socket is optional; retry softly without disturbing main telemetry
+            }
+            finally
+            {
+                _isPreciseConnected = false;
+            }
+
+            try
+            {
+                await Task.Delay(1500, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
             }
         }
+    }
+
+    private static PreciseHitErrorSnapshot ParsePreciseSnapshotIfChanged(string json, PreciseHitErrorSnapshot prev)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            return prev;
+
+        if (!root.TryGetProperty("hitErrors", out var arrEl) || arrEl.ValueKind != JsonValueKind.Array)
+            return prev;
+
+        var total = arrEl.GetArrayLength();
+        if (total == 0)
+            return prev.RawCount == 0 ? prev : PreciseHitErrorSnapshot.Empty;
+
+        var lastRaw = arrEl[total - 1];
+        var lastVal = lastRaw.ValueKind == JsonValueKind.Number && lastRaw.TryGetDouble(out var lv) ? lv : double.NaN;
+        if (total == prev.RawCount && (double.IsNaN(lastVal) ? double.IsNaN(prev.LastValue) : Math.Abs(lastVal - prev.LastValue) < 0.001))
+        {
+            return prev;
+        }
+
+        var (errors, meanMs) = ParseHitErrorArrayElement(arrEl);
+        return new PreciseHitErrorSnapshot(errors, meanMs, total, lastVal);
+    }
+
+    public static (double[] Errors, double MeanMs) ParsePreciseHitErrorsJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return ([], 0);
+
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("hitErrors", out var arrEl) ||
+            arrEl.ValueKind != JsonValueKind.Array)
+        {
+            return ([], 0);
+        }
+
+        return ParseHitErrorArrayElement(arrEl);
     }
 
     private void PublishDisconnected()
     {
         var hadConnection = _isSocketConnected || _latest.Connected;
         _isSocketConnected = false;
+        _isPreciseConnected = false;
+        _preciseHitErrors = PreciseHitErrorSnapshot.Empty;
         _activeSource = string.Empty;
         _latest = LiveGameplayTelemetry.Disconnected;
         TelemetryUpdated?.Invoke(_latest);
@@ -200,7 +373,12 @@ public sealed class LiveTelemetryService : IDisposable
         return "ws://" + trimmed;
     }
 
-    public static LiveGameplayTelemetry? ParseTelemetryJson(string json, string sourceName = "tosu v2")
+    public static LiveGameplayTelemetry? ParseTelemetryJson(
+        string json,
+        string sourceName = "tosu v2",
+        double[]? preciseHitErrors = null,
+        double preciseMeanMs = 0,
+        bool preciseConnected = false)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -210,7 +388,7 @@ public sealed class LiveTelemetryService : IDisposable
         // Detect tosu v2 schema ("state" + "play") vs gosumemory schema ("menu" + "gameplay")
         if (root.TryGetProperty("play", out var playEl) && playEl.ValueKind == JsonValueKind.Object)
         {
-            return ParseTosuV2(root, playEl, sourceName);
+            return ParseTosuV2(root, playEl, sourceName, preciseHitErrors, preciseMeanMs, preciseConnected);
         }
 
         if (root.TryGetProperty("gameplay", out var gpEl) && gpEl.ValueKind == JsonValueKind.Object)
@@ -221,7 +399,13 @@ public sealed class LiveTelemetryService : IDisposable
         return null;
     }
 
-    private static LiveGameplayTelemetry ParseTosuV2(JsonElement root, JsonElement playEl, string sourceName)
+    private static LiveGameplayTelemetry ParseTosuV2(
+        JsonElement root,
+        JsonElement playEl,
+        string sourceName,
+        double[]? preciseHitErrors,
+        double preciseMeanMs,
+        bool preciseConnected)
     {
         var stateNum = 0;
         if (root.TryGetProperty("state", out var stateEl))
@@ -242,12 +426,28 @@ public sealed class LiveTelemetryService : IDisposable
         var modeInt = ResolveTosuV2Mode(root, playEl, activeScoreEl, stateNum, hasResults);
 
         var osuFullscreen = false;
-        if (root.TryGetProperty("settings", out var sEl) && sEl.ValueKind == JsonValueKind.Object &&
-            sEl.TryGetProperty("resolution", out var resEl) && resEl.ValueKind == JsonValueKind.Object &&
-            resEl.TryGetProperty("fullscreen", out var fsEl) &&
-            (fsEl.ValueKind == JsonValueKind.True || fsEl.ValueKind == JsonValueKind.False))
+        var leaderboardType = string.Empty;
+        var leaderboardVisible = false;
+        if (root.TryGetProperty("settings", out var sEl) && sEl.ValueKind == JsonValueKind.Object)
         {
-            osuFullscreen = fsEl.GetBoolean();
+            if (sEl.TryGetProperty("resolution", out var resEl) && resEl.ValueKind == JsonValueKind.Object &&
+                resEl.TryGetProperty("fullscreen", out var fsEl) &&
+                (fsEl.ValueKind == JsonValueKind.True || fsEl.ValueKind == JsonValueKind.False))
+            {
+                osuFullscreen = fsEl.GetBoolean();
+            }
+
+            if (sEl.TryGetProperty("leaderboard", out var lbSetEl) && lbSetEl.ValueKind == JsonValueKind.Object)
+            {
+                if (lbSetEl.TryGetProperty("visible", out var visEl) && visEl.ValueKind == JsonValueKind.True)
+                    leaderboardVisible = true;
+                if (lbSetEl.TryGetProperty("type", out var lbTypeEl))
+                {
+                    leaderboardType = lbTypeEl.ValueKind == JsonValueKind.Object
+                        ? GetString(lbTypeEl, "name")
+                        : (lbTypeEl.ValueKind == JsonValueKind.String ? (lbTypeEl.GetString() ?? string.Empty) : string.Empty);
+                }
+            }
         }
 
         double currentPp = 0, fcPp = 0, ssPp = 0, pp99 = 0, pp98 = 0, pp95 = 0;
@@ -314,10 +514,20 @@ public sealed class LiveTelemetryService : IDisposable
         // Parse and cache normalized 48-point difficulty strain graph from tosu performance.graph
         var strainPoints = ParseStrainPointsCached(root, beatmapChecksum, totalStars);
 
-        // Parse Early / Late hit error array (last 32 hits in ms)
+        // Parse Early / Late hit error array (prefer live /websocket/v2/precise stream in tosu v2, fallback to play.hitErrorArray)
         var (hitErrors, meanHitErrorMs) = ParseHitErrors(playEl);
+        if (hitErrors.Length == 0 && (stateNum == 2 || stateNum == 7) && preciseHitErrors is { Length: > 0 })
+        {
+            hitErrors = preciseHitErrors;
+            meanHitErrorMs = preciseMeanMs;
+        }
+        else if (stateNum != 2 && stateNum != 7)
+        {
+            hitErrors = [];
+            meanHitErrorMs = 0;
+        }
 
-        // Parse score, fail flag, grade, and profile snapshot (for Session Tracker)
+        // Parse score, fail flag, grade, and profile snapshot (for Session Tracker & Country Ranking)
         var isFailed = playEl.TryGetProperty("failed", out var failedEl) && failedEl.ValueKind == JsonValueKind.True;
         var score = GetLong(activeScoreEl, "score");
         var grade = string.Empty;
@@ -329,6 +539,7 @@ public sealed class LiveTelemetryService : IDisposable
         }
 
         string profileName = string.Empty;
+        string profileCountryCode = string.Empty;
         double profilePp = 0;
         int profileGlobalRank = 0, profileModeInt = modeInt;
         if (root.TryGetProperty("profile", out var profEl) && profEl.ValueKind == JsonValueKind.Object)
@@ -338,7 +549,22 @@ public sealed class LiveTelemetryService : IDisposable
             profileGlobalRank = GetInt(profEl, "globalRank");
             if (TryReadModeNumber(profEl, out var pm))
                 profileModeInt = pm;
+
+            if (profEl.TryGetProperty("countryCode", out var ccEl))
+            {
+                profileCountryCode = ccEl.ValueKind == JsonValueKind.Object
+                    ? GetString(ccEl, "name")
+                    : (ccEl.ValueKind == JsonValueKind.String ? (ccEl.GetString() ?? string.Empty) : string.Empty);
+                profileCountryCode = profileCountryCode.Trim().ToUpperInvariant();
+                if (profileCountryCode.Length != 2)
+                    profileCountryCode = string.Empty;
+            }
         }
+
+        var playerNameForMatch = !string.IsNullOrWhiteSpace(profileName)
+            ? profileName
+            : GetString(playEl, "playerName");
+        var (inGameRank, inGameScore, lbSlots) = ParseTosuLeaderboard(root, playerNameForMatch);
 
         var activeMods = string.Empty;
         if (activeScoreEl.TryGetProperty("mods", out var modsEl) && modsEl.ValueKind == JsonValueKind.Object)
@@ -393,6 +619,7 @@ public sealed class LiveTelemetryService : IDisposable
         return new LiveGameplayTelemetry
         {
             Connected = true,
+            PreciseConnected = preciseConnected,
             SourceName = sourceName,
             GameState = stateNum,
             ModeInt = modeInt,
@@ -414,9 +641,15 @@ public sealed class LiveTelemetryService : IDisposable
             Score = score,
             Grade = grade,
             ProfileName = profileName,
+            ProfileCountryCode = profileCountryCode,
             ProfilePp = Math.Round(profilePp, 1),
             ProfileGlobalRank = profileGlobalRank,
             ProfileModeInt = profileModeInt,
+            LeaderboardType = leaderboardType,
+            LeaderboardVisible = leaderboardVisible,
+            InGameRank = inGameRank,
+            InGameScore = inGameScore,
+            InGameLeaderboardSlots = lbSlots,
             LiveStars = Math.Round(liveStars > 0 ? liveStars : totalStars, 2),
             TotalStars = Math.Round(totalStars > 0 ? totalStars : liveStars, 2),
             ActiveMods = activeMods,
@@ -438,6 +671,111 @@ public sealed class LiveTelemetryService : IDisposable
             Count50 = c50,
             CountMiss = miss,
             SliderBreaks = sb,
+        };
+    }
+
+    private static (int InGameRank, long InGameScore, List<TosuLeaderboardSlot> Slots) ParseTosuLeaderboard(
+        JsonElement root,
+        string currentPlayerName)
+    {
+        if (!root.TryGetProperty("leaderboard", out var lbEl))
+            return (0, 0, []);
+
+        var slots = new List<TosuLeaderboardSlot>();
+        int myRank = 0;
+        long myScore = 0;
+
+        if (lbEl.ValueKind == JsonValueKind.Array)
+        {
+            var idx = 0;
+            foreach (var item in lbEl.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                idx++;
+                var slot = ParseSingleLeaderboardSlot(item, idx, currentPlayerName);
+                slots.Add(slot);
+                if (slot.IsCurrentPlayer && slot.Position > 0)
+                {
+                    myRank = slot.Position;
+                    myScore = slot.Score;
+                }
+            }
+        }
+        else if (lbEl.ValueKind == JsonValueKind.Object)
+        {
+            if (lbEl.TryGetProperty("ourplayer", out var ourEl) && ourEl.ValueKind == JsonValueKind.Object)
+            {
+                myRank = GetInt(ourEl, "position");
+                myScore = GetLong(ourEl, "score");
+            }
+
+            if (lbEl.TryGetProperty("slots", out var slotsEl) && slotsEl.ValueKind == JsonValueKind.Array)
+            {
+                var idx = 0;
+                foreach (var item in slotsEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object) continue;
+                    idx++;
+                    var slot = ParseSingleLeaderboardSlot(item, idx, currentPlayerName);
+                    slots.Add(slot);
+                    if (myRank <= 0 && slot.IsCurrentPlayer && slot.Position > 0)
+                    {
+                        myRank = slot.Position;
+                        myScore = slot.Score;
+                    }
+                }
+            }
+        }
+
+        return (myRank, myScore, slots);
+    }
+
+    private static TosuLeaderboardSlot ParseSingleLeaderboardSlot(JsonElement item, int fallbackPos, string currentPlayerName)
+    {
+        var pos = GetInt(item, "position");
+        if (pos <= 0) pos = fallbackPos;
+        var name = GetString(item, "name");
+        var score = GetLong(item, "score");
+
+        var combo = 0;
+        var maxCombo = 0;
+        if (item.TryGetProperty("combo", out var cEl))
+        {
+            if (cEl.ValueKind == JsonValueKind.Object)
+            {
+                combo = GetInt(cEl, "current");
+                maxCombo = GetInt(cEl, "max");
+            }
+            else if (cEl.ValueKind == JsonValueKind.Number)
+            {
+                combo = cEl.GetInt32();
+                maxCombo = GetInt(item, "maxCombo");
+            }
+        }
+
+        var mods = string.Empty;
+        if (item.TryGetProperty("mods", out var mEl))
+        {
+            mods = mEl.ValueKind == JsonValueKind.Object
+                ? GetString(mEl, "name")
+                : (mEl.ValueKind == JsonValueKind.String ? (mEl.GetString() ?? string.Empty) : string.Empty);
+        }
+        if (string.Equals(mods, "NM", StringComparison.OrdinalIgnoreCase))
+            mods = string.Empty;
+
+        var isMe = !string.IsNullOrWhiteSpace(currentPlayerName) &&
+                   string.Equals(name, currentPlayerName, StringComparison.OrdinalIgnoreCase);
+
+        return new TosuLeaderboardSlot
+        {
+            Position = pos,
+            Name = name,
+            Score = score,
+            Combo = combo,
+            MaxCombo = maxCombo,
+            Mods = mods,
+            Accuracy = Math.Round(GetDouble(item, "accuracy"), 2),
+            IsCurrentPlayer = isMe,
         };
     }
 
@@ -550,6 +888,8 @@ public sealed class LiveTelemetryService : IDisposable
 
         int geki = 0, c300 = 0, katu = 0, c100 = 0, c50 = 0, miss = 0, sb = 0;
         double ur = 0;
+        double[] hitErrors = [];
+        double meanHitErrorMs = 0;
         if (gpEl.TryGetProperty("hits", out var hitsEl) && hitsEl.ValueKind == JsonValueKind.Object)
         {
             geki = GetInt(hitsEl, "geki", "300g");
@@ -560,6 +900,7 @@ public sealed class LiveTelemetryService : IDisposable
             miss = GetInt(hitsEl, "0", "miss");
             sb = GetInt(hitsEl, "sliderBreaks");
             ur = GetDouble(hitsEl, "unstableRate");
+            (hitErrors, meanHitErrorMs) = ParseHitErrors(hitsEl);
         }
 
         return new LiveGameplayTelemetry
@@ -569,6 +910,8 @@ public sealed class LiveTelemetryService : IDisposable
             GameState = stateNum,
             ModeInt = modeInt,
             OsuFullscreen = false,
+            HitErrors = hitErrors,
+            MeanHitErrorMs = Math.Round(meanHitErrorMs, 1),
             LiveStars = Math.Round(liveStars > 0 ? liveStars : totalStars, 2),
             TotalStars = Math.Round(totalStars > 0 ? totalStars : liveStars, 2),
             ActiveMods = activeMods,
@@ -603,12 +946,17 @@ public sealed class LiveTelemetryService : IDisposable
             return [];
         }
 
-        // Sum all non-negative strain series (e.g. aim+speed or strains) into one clean profile
-        var firstSeries = seriesEl[0];
-        if (!firstSeries.TryGetProperty("data", out var firstData) || firstData.ValueKind != JsonValueKind.Array)
-            return [];
+        // Determine maximum data length across all series (some modes place primary strains in non-zero index)
+        var rawLen = 0;
+        foreach (var s in seriesEl.EnumerateArray())
+        {
+            if (s.TryGetProperty("data", out var dArr) && dArr.ValueKind == JsonValueKind.Array)
+            {
+                var len = dArr.GetArrayLength();
+                if (len > rawLen) rawLen = len;
+            }
+        }
 
-        var rawLen = firstData.GetArrayLength();
         if (rawLen < 4)
             return [];
 
@@ -620,6 +968,7 @@ public sealed class LiveTelemetryService : IDisposable
         }
 
         var combined = new double[rawLen];
+        var anyPositive = false;
         foreach (var s in seriesEl.EnumerateArray())
         {
             if (!s.TryGetProperty("data", out var dArr) || dArr.ValueKind != JsonValueKind.Array)
@@ -630,15 +979,21 @@ public sealed class LiveTelemetryService : IDisposable
             {
                 if (idx >= rawLen) break;
                 if (item.ValueKind == JsonValueKind.Number && item.TryGetDouble(out var v) && v > 0)
+                {
                     combined[idx] += v;
+                    anyPositive = true;
+                }
                 idx++;
             }
         }
 
+        if (!anyPositive)
+            return [];
+
         // Downsample into 48 crisp buckets using peak-weighted average so spikes stay visible
         const int targetBuckets = 48;
         var buckets = new double[targetBuckets];
-        double maxVal = 0.001;
+        double maxVal = 0.0001;
 
         for (var b = 0; b < targetBuckets; b++)
         {
@@ -676,11 +1031,19 @@ public sealed class LiveTelemetryService : IDisposable
         return buckets;
     }
 
-    private static (double[] Errors, double MeanMs) ParseHitErrors(JsonElement playEl)
+    private static (double[] Errors, double MeanMs) ParseHitErrors(JsonElement containerEl)
     {
-        if (!playEl.TryGetProperty("hitErrorArray", out var arrEl) || arrEl.ValueKind != JsonValueKind.Array)
-            return ([], 0);
+        if (containerEl.TryGetProperty("hitErrorArray", out var arrEl) && arrEl.ValueKind == JsonValueKind.Array)
+            return ParseHitErrorArrayElement(arrEl);
 
+        if (containerEl.TryGetProperty("hitErrors", out var arrEl2) && arrEl2.ValueKind == JsonValueKind.Array)
+            return ParseHitErrorArrayElement(arrEl2);
+
+        return ([], 0);
+    }
+
+    private static (double[] Errors, double MeanMs) ParseHitErrorArrayElement(JsonElement arrEl)
+    {
         var total = arrEl.GetArrayLength();
         if (total == 0)
             return ([], 0);

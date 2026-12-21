@@ -12,11 +12,20 @@ namespace OsuBeatOverlay.App.Windows;
 
 public partial class LiveHudWindow : Window
 {
-    private const double HitErrorCanvasWidth = 168.0;
+    private const double HitErrorCanvasWidth = 180.0;
+    private const double HitErrorCanvasHeight = 14.0;
     private const double HitErrorMaxRangeMs = 65.0;
     private const int HitErrorPoolSize = 32;
-    private const double StrainCanvasWidth = 248.0;
-    private const double StrainCanvasHeight = 24.0;
+    private const double StrainCanvasWidth = 260.0;
+    private const double StrainCanvasHeight = 26.0;
+
+    // Preview strain profile shown ONLY when Drag-Unlock is open without an active map loaded
+    private static readonly double[] PreviewStrainWave =
+    [
+        0.18, 0.24, 0.30, 0.28, 0.42, 0.56, 0.48, 0.62, 0.74, 0.68, 0.50, 0.40,
+        0.35, 0.52, 0.78, 0.92, 0.85, 0.72, 0.60, 0.46, 0.55, 0.70, 0.88, 1.00,
+        0.91, 0.76, 0.64, 0.52, 0.44, 0.61, 0.80, 0.68, 0.54, 0.38, 0.26, 0.16,
+    ];
 
     private static readonly SolidColorBrush BrushGold = Freeze(System.Windows.Media.Color.FromRgb(0xFA, 0xCC, 0x15));
     private static readonly SolidColorBrush BrushCyan = Freeze(System.Windows.Media.Color.FromRgb(0x60, 0xD5, 0xFF));
@@ -26,15 +35,16 @@ public partial class LiveHudWindow : Window
     private static readonly SolidColorBrush BrushZinc = Freeze(System.Windows.Media.Color.FromRgb(0xA1, 0xA1, 0xAA));
     private static readonly SolidColorBrush BrushDarkText = Freeze(System.Windows.Media.Color.FromRgb(0x16, 0x0E, 0x14));
     private static readonly SolidColorBrush BrushWhiteText = Freeze(Colors.White);
+    private static readonly SolidColorBrush BrushMutedText = Freeze(System.Windows.Media.Color.FromArgb(0xB8, 0xD8, 0xC8, 0xD4));
     private static readonly SolidColorBrush BrushGoldText = Freeze(System.Windows.Media.Color.FromRgb(0xFF, 0xD9, 0x66));
     private static readonly SolidColorBrush BrushStarGoldBorder = Freeze(System.Windows.Media.Color.FromArgb(0x99, 0xFF, 0xD9, 0x66));
     private static readonly SolidColorBrush BrushStarSubtleBorder = Freeze(System.Windows.Media.Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
-    private static readonly SolidColorBrush BrushErrorTrack = Freeze(System.Windows.Media.Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
-    private static readonly SolidColorBrush BrushErrorBandPerfect = Freeze(System.Windows.Media.Color.FromArgb(0x55, 0x60, 0xD5, 0xFF));
-    private static readonly SolidColorBrush BrushErrorBandGood = Freeze(System.Windows.Media.Color.FromArgb(0x3A, 0x4A, 0xDE, 0x80));
-    private static readonly SolidColorBrush BrushErrorCenter = Freeze(System.Windows.Media.Color.FromArgb(0xDD, 0xFF, 0xFF, 0xFF));
-    private static readonly SolidColorBrush BrushStrainUpcoming = Freeze(System.Windows.Media.Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF));
-    private static readonly SolidColorBrush BrushPlayhead = Freeze(System.Windows.Media.Color.FromArgb(0xEE, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush BrushErrorTrack = Freeze(System.Windows.Media.Color.FromArgb(0x3A, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush BrushErrorBandPerfect = Freeze(System.Windows.Media.Color.FromArgb(0x68, 0x60, 0xD5, 0xFF));
+    private static readonly SolidColorBrush BrushErrorBandGood = Freeze(System.Windows.Media.Color.FromArgb(0x44, 0x4A, 0xDE, 0x80));
+    private static readonly SolidColorBrush BrushErrorCenter = Freeze(System.Windows.Media.Color.FromArgb(0xEE, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush BrushStrainUpcoming = Freeze(System.Windows.Media.Color.FromArgb(0x48, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush BrushPlayhead = Freeze(System.Windows.Media.Color.FromArgb(0xF5, 0xFF, 0xFF, 0xFF));
 
     // Pre-frozen star spectrum brushes (zero allocation per gameplay frame)
     private static readonly SolidColorBrush[] StarTierBrushes =
@@ -52,7 +62,7 @@ public partial class LiveHudWindow : Window
     private int _cachedAccentHue = -1;
     private int _cachedStarTier = -1;
     private SolidColorBrush _accentBrush = Freeze(System.Windows.Media.Color.FromRgb(0xFF, 0x66, 0xAB));
-    private SolidColorBrush _accentSoftBrush = Freeze(System.Windows.Media.Color.FromArgb(0xB8, 0xFF, 0x66, 0xAB));
+    private SolidColorBrush _accentSoftBrush = Freeze(System.Windows.Media.Color.FromArgb(0x9A, 0xFF, 0x66, 0xAB));
     private SolidColorBrush _accentBorderBrush = Freeze(System.Windows.Media.Color.FromArgb(0x88, 0xFF, 0x66, 0xAB));
     private SolidColorBrush _dragBannerBg = Freeze(System.Windows.Media.Color.FromArgb(0x38, 0xFF, 0x66, 0xAB));
 
@@ -63,9 +73,10 @@ public partial class LiveHudWindow : Window
     private double _lastHitErrorMean = double.NaN;
     private int _lastHitErrorLen = -1;
 
-    // Pooled Strain Graph visuals (Polygon rebuilt ONLY when beatmap changes -> 0 allocations during gameplay)
+    // Pooled Strain Graph visuals (Polygon + top accent contour rebuilt ONLY when beatmap changes)
     private readonly Polygon _strainUpcomingPoly;
     private readonly Polygon _strainPlayedPoly;
+    private readonly Polyline _strainContourLine;
     private readonly RectangleGeometry _strainPlayedClip;
     private readonly System.Windows.Shapes.Rectangle _strainPlayheadLine;
     private double[]? _cachedStrainRef;
@@ -100,42 +111,42 @@ public partial class LiveHudWindow : Window
         var track = new System.Windows.Shapes.Rectangle
         {
             Width = HitErrorCanvasWidth,
-            Height = 3,
+            Height = 3.5,
             Fill = BrushErrorTrack,
-            RadiusX = 1.5,
-            RadiusY = 1.5,
+            RadiusX = 1.75,
+            RadiusY = 1.75,
         };
-        Canvas.SetTop(track, 4.5);
+        Canvas.SetTop(track, (HitErrorCanvasHeight - 3.5) / 2.0);
         HitErrorCanvas.Children.Add(track);
 
         var goodW = Math.Min(HitErrorCanvasWidth, (40.0 / HitErrorMaxRangeMs) * HitErrorCanvasWidth);
         var goodBand = new System.Windows.Shapes.Rectangle
         {
             Width = goodW,
-            Height = 3,
+            Height = 3.5,
             Fill = BrushErrorBandGood,
-            RadiusX = 1.5,
-            RadiusY = 1.5,
+            RadiusX = 1.75,
+            RadiusY = 1.75,
         };
         Canvas.SetLeft(goodBand, centerX - goodW / 2.0);
-        Canvas.SetTop(goodBand, 4.5);
+        Canvas.SetTop(goodBand, (HitErrorCanvasHeight - 3.5) / 2.0);
         HitErrorCanvas.Children.Add(goodBand);
 
         var perfW = Math.Min(HitErrorCanvasWidth, (16.5 / HitErrorMaxRangeMs) * HitErrorCanvasWidth);
         var perfBand = new System.Windows.Shapes.Rectangle
         {
             Width = perfW,
-            Height = 3,
+            Height = 3.5,
             Fill = BrushErrorBandPerfect,
-            RadiusX = 1.5,
-            RadiusY = 1.5,
+            RadiusX = 1.75,
+            RadiusY = 1.75,
         };
         Canvas.SetLeft(perfBand, centerX - perfW / 2.0);
-        Canvas.SetTop(perfBand, 4.5);
+        Canvas.SetTop(perfBand, (HitErrorCanvasHeight - 3.5) / 2.0);
         HitErrorCanvas.Children.Add(perfBand);
 
-        var centerTick = new System.Windows.Shapes.Rectangle { Width = 1.4, Height = 10, Fill = BrushErrorCenter };
-        Canvas.SetLeft(centerTick, centerX - 0.7);
+        var centerTick = new System.Windows.Shapes.Rectangle { Width = 1.6, Height = 12, Fill = BrushErrorCenter };
+        Canvas.SetLeft(centerTick, centerX - 0.8);
         Canvas.SetTop(centerTick, 1);
         HitErrorCanvas.Children.Add(centerTick);
 
@@ -143,18 +154,18 @@ public partial class LiveHudWindow : Window
         {
             var tick = new System.Windows.Shapes.Rectangle
             {
-                Width = 1.6,
-                Height = 7,
+                Width = 1.8,
+                Height = 8,
                 Visibility = Visibility.Collapsed,
             };
-            Canvas.SetTop(tick, 2.5);
+            Canvas.SetTop(tick, 3);
             _hitErrorTicks[i] = tick;
             HitErrorCanvas.Children.Add(tick);
         }
 
-        _hitErrorMeanDot = new Ellipse { Width = 5, Height = 5, Fill = BrushWhiteText };
-        Canvas.SetLeft(_hitErrorMeanDot, centerX - 2.5);
-        Canvas.SetTop(_hitErrorMeanDot, 3.5);
+        _hitErrorMeanDot = new Ellipse { Width = 5.5, Height = 5.5, Fill = BrushWhiteText };
+        Canvas.SetLeft(_hitErrorMeanDot, centerX - 2.75);
+        Canvas.SetTop(_hitErrorMeanDot, (HitErrorCanvasHeight - 5.5) / 2.0);
         HitErrorCanvas.Children.Add(_hitErrorMeanDot);
 
         _strainUpcomingPoly = new Polygon
@@ -169,15 +180,24 @@ public partial class LiveHudWindow : Window
             Clip = _strainPlayedClip,
             SnapsToDevicePixels = false,
         };
+        _strainContourLine = new Polyline
+        {
+            Stroke = _accentBrush,
+            StrokeThickness = 1.35,
+            StrokeLineJoin = PenLineJoin.Round,
+            Opacity = 0.92,
+            SnapsToDevicePixels = false,
+        };
         _strainPlayheadLine = new System.Windows.Shapes.Rectangle
         {
-            Width = 1.5,
+            Width = 1.8,
             Height = StrainCanvasHeight,
             Fill = BrushPlayhead,
             Visibility = Visibility.Collapsed,
         };
         StrainCanvas.Children.Add(_strainUpcomingPoly);
         StrainCanvas.Children.Add(_strainPlayedPoly);
+        StrainCanvas.Children.Add(_strainContourLine);
         StrainCanvas.Children.Add(_strainPlayheadLine);
 
         SizeChanged += (_, _) =>
@@ -239,6 +259,22 @@ public partial class LiveHudWindow : Window
 
         if (unlocked)
         {
+            // Ensure Pro sections are visibly previewed during drag placement so user gauges full footprint
+            if (settings.LiveHudShowHitError)
+            {
+                SetVisIfChanged(HitErrorSection, Visibility.Visible);
+                UpdateHitErrorBarPooled([], 0, isPreview: true);
+            }
+            if (settings.LiveHudShowStrainGraph)
+            {
+                SetVisIfChanged(StrainSection, Visibility.Visible);
+                if (_cachedStrainRef is null || _cachedStrainRef.Length < 4)
+                {
+                    UpdateStrainGraphCached(PreviewStrainWave, 0.38);
+                    SetTextIfChanged(StrainTimerText, "PREVIEW");
+                }
+            }
+
             Opacity = 0.98;
             if (!IsVisible)
             {
@@ -297,7 +333,8 @@ public partial class LiveHudWindow : Window
         AppSettings settings,
         bool overlayOpen,
         IntPtr osuHwnd = default,
-        bool quickHidden = false)
+        bool quickHidden = false,
+        string? countryRankBadgeLabel = null)
     {
         // Keep HUD visible and stationary while user is dragging to position it
         if (_dragUnlocked)
@@ -352,7 +389,7 @@ public partial class LiveHudWindow : Window
 
         SetVisIfChanged(DragBanner, Visibility.Collapsed);
 
-        // Top meta row: Star Rating + Key Count + Mods + Acc/UR
+        // Top meta row: Star Rating + Key Count + Mods + Country Rank + Acc/UR
         var stars = telemetry.IsPlayingOrResults
             ? (telemetry.LiveStars > 0 ? telemetry.LiveStars : telemetry.TotalStars)
             : telemetry.TotalStars;
@@ -396,6 +433,26 @@ public partial class LiveHudWindow : Window
             SetVisIfChanged(ModsBadge, Visibility.Collapsed);
         }
 
+        // Show live Country Rank pill when available (tosu in-game country leaderboard or resolved map rank)
+        var effectiveCountryBadge = countryRankBadgeLabel;
+        if (string.IsNullOrWhiteSpace(effectiveCountryBadge) &&
+            telemetry.InGameRank > 0 &&
+            string.Equals(telemetry.LeaderboardType, "country", StringComparison.OrdinalIgnoreCase))
+        {
+            var cc = !string.IsNullOrWhiteSpace(telemetry.ProfileCountryCode) ? telemetry.ProfileCountryCode : "CTRY";
+            effectiveCountryBadge = $"{cc} #{telemetry.InGameRank}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(effectiveCountryBadge))
+        {
+            SetVisIfChanged(CountryRankBadge, Visibility.Visible);
+            SetTextIfChanged(CountryRankText, effectiveCountryBadge);
+        }
+        else
+        {
+            SetVisIfChanged(CountryRankBadge, Visibility.Collapsed);
+        }
+
         var accUrString = (telemetry.IsPlayingOrResults && telemetry.Accuracy > 0)
             ? (telemetry.UnstableRate > 0
                 ? $"{telemetry.Accuracy:0.00}% · {Math.Round(telemetry.UnstableRate)} UR"
@@ -407,6 +464,7 @@ public partial class LiveHudWindow : Window
             (StarBadge.Visibility == Visibility.Visible ||
              KeyCountBadge.Visibility == Visibility.Visible ||
              ModsBadge.Visibility == Visibility.Visible ||
+             CountryRankBadge.Visibility == Visibility.Visible ||
              accUrString.Length > 0)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
@@ -538,23 +596,28 @@ public partial class LiveHudWindow : Window
             }
         }
 
-        // Live HUD Pro: Zero-Allocation Pooled Early / Late Hit Error Bar
-        if (settings.LiveHudShowHitError && telemetry.IsPlayingOrResults && telemetry.HitErrors.Length > 0)
+        // Live HUD Pro: Always show Early / Late Hit Error Bar when enabled (live during play, centered READY in menu/start)
+        if (settings.LiveHudShowHitError && (telemetry.IsPlayingOrResults || settings.LiveHudShowInMenu))
         {
             SetVisIfChanged(HitErrorSection, Visibility.Visible);
-            UpdateHitErrorBarPooled(telemetry.HitErrors, telemetry.MeanHitErrorMs);
+            var hasHits = telemetry.IsPlayingOrResults && telemetry.HitErrors.Length > 0;
+            UpdateHitErrorBarPooled(
+                hasHits ? telemetry.HitErrors : [],
+                hasHits ? telemetry.MeanHitErrorMs : 0,
+                isPreview: !telemetry.IsPlayingOrResults);
         }
         else
         {
             SetVisIfChanged(HitErrorSection, Visibility.Collapsed);
         }
 
-        // Live HUD Pro: Cached Geometry Difficulty Strain Graph
+        // Live HUD Pro: Cached Geometry Difficulty Strain Graph with contour & live timer
         if (settings.LiveHudShowStrainGraph && telemetry.StrainPoints.Length >= 4)
         {
             SetVisIfChanged(StrainSection, Visibility.Visible);
             var progress = telemetry.IsPlayingOrResults ? telemetry.MapProgressRatio : 0.0;
             UpdateStrainGraphCached(telemetry.StrainPoints, progress);
+            SetTextIfChanged(StrainTimerText, FormatStrainTimer(telemetry.MapCurrentMs, telemetry.MapLengthMs, telemetry.IsPlayingOrResults));
         }
         else
         {
@@ -590,13 +653,23 @@ public partial class LiveHudWindow : Window
         PositionOverOsuIfChanged(osuState, settings.LiveHudPosition, settings.LiveHudCustomXRatio, settings.LiveHudCustomYRatio, _lastMonitorMode, osuHwnd);
     }
 
-    private void UpdateHitErrorBarPooled(double[] hitErrors, double meanMs)
+    private void UpdateHitErrorBarPooled(double[] hitErrors, double meanMs, bool isPreview)
     {
         var n = Math.Min(hitErrors.Length, HitErrorPoolSize);
-        if (ReferenceEquals(hitErrors, _lastHitErrorRef) &&
+        if (n > 0 &&
+            ReferenceEquals(hitErrors, _lastHitErrorRef) &&
             n == _lastHitErrorLen &&
             Math.Abs(meanMs - _lastHitErrorMean) < 0.05)
         {
+            return;
+        }
+
+        if (n == 0 && _lastHitErrorLen == 0)
+        {
+            var idleText = isPreview ? "READY" : "0.0ms";
+            SetTextIfChanged(HitErrorSummaryText, idleText);
+            if (!ReferenceEquals(HitErrorSummaryText.Foreground, BrushMutedText))
+                HitErrorSummaryText.Foreground = BrushMutedText;
             return;
         }
 
@@ -605,7 +678,7 @@ public partial class LiveHudWindow : Window
         _lastHitErrorMean = meanMs;
 
         const double centerX = HitErrorCanvasWidth / 2.0;
-        const double halfUsable = centerX - 2.0;
+        const double halfUsable = centerX - 2.5;
 
         for (var i = 0; i < HitErrorPoolSize; i++)
         {
@@ -616,9 +689,9 @@ public partial class LiveHudWindow : Window
                 var px = centerX + (err / HitErrorMaxRangeMs) * halfUsable;
                 var brush = Math.Abs(err) <= 16.5 ? BrushCyan : (err < 0 ? BrushEmerald : BrushRose);
 
-                Canvas.SetLeft(tick, px - 0.8);
+                Canvas.SetLeft(tick, px - 0.9);
                 if (!ReferenceEquals(tick.Fill, brush)) tick.Fill = brush;
-                tick.Opacity = 0.30 + 0.65 * ((double)(i + 1) / n);
+                tick.Opacity = 0.35 + 0.65 * ((double)(i + 1) / n);
                 SetVisIfChanged(tick, Visibility.Visible);
             }
             else
@@ -627,9 +700,19 @@ public partial class LiveHudWindow : Window
             }
         }
 
+        if (n == 0)
+        {
+            Canvas.SetLeft(_hitErrorMeanDot, centerX - 2.75);
+            if (!ReferenceEquals(_hitErrorMeanDot.Fill, BrushWhiteText)) _hitErrorMeanDot.Fill = BrushWhiteText;
+            SetTextIfChanged(HitErrorSummaryText, isPreview ? "READY" : "0.0ms");
+            if (!ReferenceEquals(HitErrorSummaryText.Foreground, BrushMutedText))
+                HitErrorSummaryText.Foreground = BrushMutedText;
+            return;
+        }
+
         var meanClamped = Math.Clamp(meanMs, -HitErrorMaxRangeMs, HitErrorMaxRangeMs);
-        var meanX = centerX + (meanClamped / HitErrorMaxRangeMs) * (centerX - 3.0);
-        Canvas.SetLeft(_hitErrorMeanDot, meanX - 2.5);
+        var meanX = centerX + (meanClamped / HitErrorMaxRangeMs) * (centerX - 3.5);
+        Canvas.SetLeft(_hitErrorMeanDot, meanX - 2.75);
         var dotBrush = Math.Abs(meanMs) <= 3.0 ? BrushWhiteText : (meanMs < 0 ? BrushCyan : BrushRose);
         if (!ReferenceEquals(_hitErrorMeanDot.Fill, dotBrush)) _hitErrorMeanDot.Fill = dotBrush;
 
@@ -655,7 +738,7 @@ public partial class LiveHudWindow : Window
         var count = points.Length;
         if (count < 2) return;
 
-        // Rebuild Polygon points ONLY when beatmap strain array reference changes (once per song!)
+        // Rebuild Polygon + top Contour Polyline ONLY when beatmap strain array reference changes (once per song!)
         if (!ReferenceEquals(points, _cachedStrainRef))
         {
             _cachedStrainRef = points;
@@ -663,16 +746,22 @@ public partial class LiveHudWindow : Window
 
             var stepX = StrainCanvasWidth / (count - 1);
             var polyPts = new PointCollection(count + 2) { new System.Windows.Point(0, StrainCanvasHeight) };
+            var linePts = new PointCollection(count);
             for (var i = 0; i < count; i++)
             {
-                var y = StrainCanvasHeight - Math.Max(1.5, points[i] * (StrainCanvasHeight - 2.0));
-                polyPts.Add(new System.Windows.Point(i * stepX, y));
+                var x = i * stepX;
+                var y = StrainCanvasHeight - Math.Max(2.0, points[i] * (StrainCanvasHeight - 3.0));
+                var pt = new System.Windows.Point(x, y);
+                polyPts.Add(pt);
+                linePts.Add(pt);
             }
             polyPts.Add(new System.Windows.Point(StrainCanvasWidth, StrainCanvasHeight));
             polyPts.Freeze();
+            linePts.Freeze();
 
             _strainUpcomingPoly.Points = polyPts;
             _strainPlayedPoly.Points = polyPts;
+            _strainContourLine.Points = linePts;
         }
 
         var playheadX = Math.Clamp(progressRatio, 0.0, 1.0) * StrainCanvasWidth;
@@ -685,13 +774,26 @@ public partial class LiveHudWindow : Window
             _strainPlayedClip.Rect = new Rect(0, 0, playheadX, StrainCanvasHeight);
             SetVisIfChanged(_strainPlayedPoly, Visibility.Visible);
             SetVisIfChanged(_strainPlayheadLine, Visibility.Visible);
-            Canvas.SetLeft(_strainPlayheadLine, Math.Clamp(playheadX - 0.75, 0, StrainCanvasWidth - 1.5));
+            Canvas.SetLeft(_strainPlayheadLine, Math.Clamp(playheadX - 0.9, 0, StrainCanvasWidth - 1.8));
         }
         else
         {
             SetVisIfChanged(_strainPlayedPoly, Visibility.Collapsed);
             SetVisIfChanged(_strainPlayheadLine, Visibility.Collapsed);
         }
+    }
+
+    private static string FormatStrainTimer(int currentMs, int lengthMs, bool isPlaying)
+    {
+        if (lengthMs <= 0)
+            return string.Empty;
+
+        var totalSec = Math.Max(0, lengthMs / 1000);
+        if (!isPlaying)
+            return $"{totalSec / 60}:{totalSec % 60:00}";
+
+        var curSec = Math.Clamp(currentMs / 1000, 0, totalSec);
+        return $"{curSec / 60}:{curSec % 60:00} / {totalSec / 60}:{totalSec % 60:00}";
     }
 
     private void OnHudMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -746,7 +848,7 @@ public partial class LiveHudWindow : Window
         _cachedAccentHue = accentHue;
         var accent = HslToColor(accentHue, 0.85, 0.64);
         _accentBrush = Freeze(accent);
-        _accentSoftBrush = Freeze(System.Windows.Media.Color.FromArgb(0xB8, accent.R, accent.G, accent.B));
+        _accentSoftBrush = Freeze(System.Windows.Media.Color.FromArgb(0x9A, accent.R, accent.G, accent.B));
         _accentBorderBrush = Freeze(System.Windows.Media.Color.FromArgb(0x88, accent.R, accent.G, accent.B));
         _dragBannerBg = Freeze(System.Windows.Media.Color.FromArgb(0x38, accent.R, accent.G, accent.B));
 
@@ -757,6 +859,7 @@ public partial class LiveHudWindow : Window
         DragBanner.BorderBrush = _accentBorderBrush;
         LockPositionBtn.Background = _accentBrush;
         _strainPlayedPoly.Fill = _accentSoftBrush;
+        _strainContourLine.Stroke = _accentBrush;
     }
 
     private static (int Left, int Top, int Width, int Height, bool IsSecondary) ResolveTargetBounds(OsuWindowState osuState, string monitorMode)
@@ -801,8 +904,8 @@ public partial class LiveHudWindow : Window
         var dpi = Win32Interop.GetDpiForWindow(hwnd);
         var scale = dpi > 0 ? dpi / 96.0 : 1.0;
 
-        var w = ActualWidth > 0 ? ActualWidth : (DesiredSize.Width > 0 ? DesiredSize.Width : 260);
-        var h = ActualHeight > 0 ? ActualHeight : (DesiredSize.Height > 0 ? DesiredSize.Height : 84);
+        var w = ActualWidth > 0 ? ActualWidth : (DesiredSize.Width > 0 ? DesiredSize.Width : 280);
+        var h = ActualHeight > 0 ? ActualHeight : (DesiredSize.Height > 0 ? DesiredSize.Height : 120);
         var pxW = (int)Math.Round(w * scale);
         var pxH = (int)Math.Round(h * scale);
         var marginX = (int)Math.Round(22 * scale);

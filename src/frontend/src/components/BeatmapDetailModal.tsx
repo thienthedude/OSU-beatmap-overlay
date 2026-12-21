@@ -22,6 +22,7 @@ import { TRANSLATIONS, type LangCode } from '../i18n/translations';
 import { formatCompactNumber, formatLength, getStarColor, getStatusStyle } from '../utils/osuColors';
 import { estimateBeatmapPp, NO_MODS, type ModSelection } from '../utils/ppEstimator';
 import { hostBridge } from '../services/hostBridge';
+import { CountryRankingPanel } from './CountryRankingPanel';
 import { ModeIcon } from './ModeIcon';
 
 interface BeatmapDetailModalProps {
@@ -29,6 +30,8 @@ interface BeatmapDetailModalProps {
   item: BeatmapsetItem;
   isOwned: boolean;
   isPlayingPreview: boolean;
+  username?: string;
+  defaultCountryCode?: string;
   onTogglePreview: (item: BeatmapsetItem) => void;
   onDownload: (item: BeatmapsetItem, noVideo: boolean) => void;
   onSearchTag: (tag: string) => void;
@@ -89,6 +92,8 @@ export const BeatmapDetailModal: React.FC<BeatmapDetailModalProps> = ({
   item,
   isOwned,
   isPlayingPreview,
+  username,
+  defaultCountryCode,
   onTogglePreview,
   onDownload,
   onSearchTag,
@@ -502,6 +507,27 @@ export const BeatmapDetailModal: React.FC<BeatmapDetailModalProps> = ({
                 </div>
               </div>
             </div>
+          )}
+
+          {/* Country Ranking Leaderboard for selected difficulty */}
+          {activeDiff && (
+            <CountryRankingPanel
+              lang={lang}
+              beatmapId={activeDiff.id}
+              beatmapsetId={item.id}
+              mode={
+                activeDiff.modeInt === 1
+                  ? 'taiko'
+                  : activeDiff.modeInt === 2
+                    ? 'fruits'
+                    : activeDiff.modeInt === 3
+                      ? 'mania'
+                      : 'osu'
+              }
+              defaultCountryCode={defaultCountryCode}
+              username={username}
+              compact
+            />
           )}
 
           {/* Source & Clickable Tags */}

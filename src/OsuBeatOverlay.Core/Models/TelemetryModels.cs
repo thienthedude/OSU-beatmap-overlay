@@ -1,8 +1,21 @@
 namespace OsuBeatOverlay.Core.Models;
 
+public sealed class TosuLeaderboardSlot
+{
+    public int Position { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public long Score { get; set; }
+    public int Combo { get; set; }
+    public int MaxCombo { get; set; }
+    public string Mods { get; set; } = string.Empty;
+    public double Accuracy { get; set; }
+    public bool IsCurrentPlayer { get; set; }
+}
+
 public sealed class LiveGameplayTelemetry
 {
     public bool Connected { get; set; }
+    public bool PreciseConnected { get; set; }
     public string SourceName { get; set; } = string.Empty; // "tosu v2" | "gosumemory"
     public int GameState { get; set; } // 2 = Playing, 7 = Results, 11-14 = Multiplayer Lobby/Match
     public bool IsPlayingOrResults => GameState is 2 or 7;
@@ -10,7 +23,7 @@ public sealed class LiveGameplayTelemetry
     public int ModeInt { get; set; } // 0=osu, 1=taiko, 2=catch, 3=mania
     public bool OsuFullscreen { get; set; } // True when osu! is in Exclusive Fullscreen mode
 
-    // Current beatmap identity & progress (for Strain Graph, Session Tracker & Multiplayer helper)
+    // Current beatmap identity & progress (for Strain Graph, Session Tracker, Country Ranking & Multiplayer helper)
     public long BeatmapsetId { get; set; }
     public long BeatmapId { get; set; }
     public string BeatmapChecksum { get; set; } = string.Empty;
@@ -32,9 +45,17 @@ public sealed class LiveGameplayTelemetry
     public long Score { get; set; }
     public string Grade { get; set; } = string.Empty;
     public string ProfileName { get; set; } = string.Empty;
+    public string ProfileCountryCode { get; set; } = string.Empty;
     public double ProfilePp { get; set; }
     public int ProfileGlobalRank { get; set; }
     public int ProfileModeInt { get; set; }
+
+    // Live in-game leaderboard snapshot from tosu (exact rank even outside Top 50 when Supporter selects Country)
+    public string LeaderboardType { get; set; } = string.Empty; // "global" | "country" | "mods" | "local" | "friend"
+    public bool LeaderboardVisible { get; set; }
+    public int InGameRank { get; set; }
+    public long InGameScore { get; set; }
+    public List<TosuLeaderboardSlot> InGameLeaderboardSlots { get; set; } = [];
 
     // Map difficulty & mods context
     public double LiveStars { get; set; }

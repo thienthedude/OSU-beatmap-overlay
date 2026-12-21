@@ -1025,6 +1025,189 @@ public sealed class CoreServiceTests
         Assert.Equal(2, results.CountMiss);
     }
 
+    [Fact]
+    public void LiveTelemetryService_ParsesPreciseHitErrorsAndCountryLeaderboard()
+    {
+        const string preciseJson = """
+        {
+          "keys": { "k1": { "isPressed": false, "count": 42 } },
+          "hitErrors": [-14, -6, 2, 8, -10, 999],
+          "tourney": []
+        }
+        """;
+
+        var (errs, meanMs) = LiveTelemetryService.ParsePreciseHitErrorsJson(preciseJson);
+        Assert.Equal(5, errs.Length); // 999 filtered out (> 250ms)
+        Assert.Equal(-4.0, Math.Round(meanMs, 1));
+
+        const string tosuV2PlayJson = """
+        {
+          "state": { "number": 2, "name": "play" },
+          "settings": {
+            "mode": { "number": 3, "name": "mania" },
+            "leaderboard": { "visible": true, "type": { "number": 4, "name": "country" } }
+          },
+          "profile": {
+            "name": "thienthedude",
+            "countryCode": { "number": 238, "name": "VN" },
+            "pp": 5200.5,
+            "globalRank": 12000
+          },
+          "leaderboard": [
+            { "position": 1, "name": "TopVN", "score": 995000, "combo": { "current": 800, "max": 900 }, "mods": { "name": "NM" }, "accuracy": 99.6 },
+            { "position": 7, "name": "thienthedude", "score": 912000, "combo": { "current": 400, "max": 620 }, "mods": { "name": "DT" }, "accuracy": 97.2 }
+          ],
+          "beatmap": { "id": 1118574, "set": 527220, "checksum": "md5jomanda", "title": "JOMANDA" },
+          "play": {
+            "mode": { "number": 3, "name": "mania" },
+            "playerName": "thienthedude",
+            "score": 912000,
+            "accuracy": 97.2,
+            "hits": { "geki": 300, "300": 100, "katu": 10, "100": 2, "50": 0, "0": 1 },
+            "pp": { "current": 220.0, "fc": 250.0 }
+          }
+        }
+        """;
+
+        var live = LiveTelemetryService.ParseTelemetryJson(tosuV2PlayJson, "tosu v2", errs, meanMs, preciseConnected: true);
+        Assert.NotNull(live);
+        Assert.True(live!.PreciseConnected);
+        Assert.Equal(5, live.HitErrors.Length);
+        Assert.Equal(-4.0, live.MeanHitErrorMs);
+        Assert.Equal("VN", live.ProfileCountryCode);
+        Assert.Equal("country", live.LeaderboardType);
+        Assert.Equal(7, live.InGameRank);
+        Assert.Equal(912000, live.InGameScore);
+        Assert.Equal(2, live.InGameLeaderboardSlots.Count);
+
+        // In Song Select (state=5), HitErrors must clear cleanly
+        var menuJson = tosuV2PlayJson.Replace("\"number\": 2, \"name\": \"play\"", "\"number\": 5, \"name\": \"selectPlay\"");
+        var menu = LiveTelemetryService.ParseTelemetryJson(menuJson, "tosu v2", errs, meanMs, preciseConnected: true);
+        Assert.NotNull(menu);
+        Assert.Empty(menu!.HitErrors);
+    }
+
+    [Fact]
+    public void CountryRankingService_ComputesExactCountryRanksAndLocalPbGaps()
+    {
+        const string samplePublicScores = """
+        {
+          "scores": [
+            {
+              "classic_total_score": 998000,
+              "accuracy": 0.9992,
+              "pp": 410.5,
+              "max_combo": 1500,
+              "rank": "X",
+              "mods": [{ "acronym": "CL" }],
+              "user_id": 101,
+              "user": { "id": 101, "username": "KoreaAce", "country_code": "KR", "country": { "code": "KR", "name": "South Korea" } }
+            },
+            {
+              "classic_total_score": 994000,
+              "accuracy": 0.9955,
+              "pp": 395.0,
+              "max_combo": 1480,
+              "rank": "S",
+              "mods": [{ "acronym": "HD" }, { "acronym": "CL" }],
+              "user_id": 202,
+              "user": { "id": 202, "username": "VNKing", "country_code": "VN", "country": { "code": "VN", "name": "Vietnam" } }
+            },
+            {
+              "classic_total_score": 989000,
+              "accuracy": 0.9910,
+              "pp": 378.2,
+              "max_combo": 1410,
+              "rank": "S",
+              "mods": [{ "acronym": "CL" }],
+              "user_id": 303,
+              "user": { "id": 303, "username": "thienthedude", "country_code": "VN", "country": { "code": "VN", "name": "Vietnam" } }
+            }
+          ]
+        }
+        """;
+
+        using var doc = System.Text.Json.JsonDocument.Parse(samplePublicScores);
+        var parsedGlobal = CountryRankingService.ParseBeatmapScoresJson(doc.RootElement, classicOnly: true);
+        Assert.Equal(3, parsedGlobal.Count);
+        Assert.Equal("SS", parsedGlobal[0].Rank); // X normalized to SS
+        Assert.Empty(parsedGlobal[0].Mods); // CL skipped
+        Assert.Equal(["HD"], parsedGlobal[1].Mods);
+
+        // Case 1: User directly inside Top 50 Global -> exact Country Rank #2 VN (#3 Global) + exact gap to #1 VN
+        var req = new BeatmapCountryRankingRequest { BeatmapId = 1118574, Mode = "mania", CountryCode = "vn", Username = "thienthedude" };
+        var resMatched = CountryRankingService.BuildCountryRankingResult(req, "mania", 3, "VN", "thienthedude", parsedGlobal, localPb: null, telemetry: null);
+        Assert.Equal(2, resMatched.CountryScores.Count);
+        Assert.Equal(2, resMatched.MyCountryRank);
+        Assert.Equal(3, resMatched.MyGlobalRank);
+        Assert.Equal("top50_match", resMatched.MyRankSource);
+        Assert.Equal(5001, resMatched.PointsToNextCountryRank);
+        Assert.Equal("VNKing", resMatched.NextCountryTargetName);
+        Assert.Equal(1, resMatched.NextCountryTargetRank);
+
+        // Case 2: User outside Top 50 Global, compared against local scores.db PB
+        var localPb = new LocalRecentPlayItem
+        {
+            BeatmapId = 1118574,
+            PlayerName = "OtherVNPlayer",
+            Score = 950000,
+            Accuracy = 96.4,
+            Rank = "S",
+            MaxCombo = 900,
+        };
+        var resLocal = CountryRankingService.BuildCountryRankingResult(req, "mania", 3, "VN", "OtherVNPlayer", parsedGlobal, localPb, telemetry: null);
+        Assert.Null(resLocal.MyCountryRank);
+        Assert.Equal("local_pb", resLocal.MyRankSource);
+        Assert.Equal(950000, resLocal.MyBestScore!.Score);
+        Assert.Equal(39001, resLocal.PointsToNextCountryRank); // 989000 - 950000 + 1
+        Assert.Equal("thienthedude", resLocal.NextCountryTargetName);
+        Assert.Equal(39001, resLocal.PointsToTop50Global);
+
+        // Case 3: Supporter user with tosu in-game Country leaderboard active -> exact rank #14 VN
+        var tosuTelemetry = new LiveGameplayTelemetry
+        {
+            Connected = true,
+            BeatmapId = 1118574,
+            ProfileName = "OtherVNPlayer",
+            ProfileCountryCode = "VN",
+            LeaderboardType = "country",
+            InGameRank = 14,
+            InGameScore = 950000,
+        };
+        var resTosu = CountryRankingService.BuildCountryRankingResult(req, "mania", 3, "VN", "OtherVNPlayer", parsedGlobal, localPb, tosuTelemetry);
+        Assert.True(resTosu.HasTosuCountryData);
+        Assert.Equal(14, resTosu.MyCountryRank);
+        Assert.Equal("tosu_ingame_country", resTosu.MyRankSource);
+    }
+
+    [Fact]
+    public void TosuIngameHudExporter_IncludesPreciseHitErrorAndStrainGraph()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "OsuHudProExport_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        var fakeTosu = Path.Combine(tempDir, "tosu.exe");
+        File.WriteAllText(fakeTosu, "stub");
+        try
+        {
+            var dir = TosuIngameHudExporter.EnsureIngameHudAssets(fakeTosu, new AppSettings
+            {
+                LiveHudShowStrainGraph = true,
+                LiveHudShowHitError = true,
+            });
+            var html = File.ReadAllText(Path.Combine(dir, "index.html"));
+            var meta = File.ReadAllText(Path.Combine(dir, "metadata.txt"));
+            Assert.Contains("Version: 1.3.0", meta);
+            Assert.Contains("/websocket/v2/precise", html);
+            Assert.Contains("hitErrorBox", html);
+            Assert.Contains("strainBox", html);
+            Assert.Contains("strainContour", html);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private sealed class FakeLauncher : IOsuImportLauncher
     {
         public List<string> Launched { get; } = [];

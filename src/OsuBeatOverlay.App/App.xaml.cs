@@ -31,6 +31,7 @@ public partial class App : System.Windows.Application
     private SessionTrackerService _sessionTracker = null!;
     private MultiplayerWatcherService _multiplayerWatcher = null!;
     private MapRecommenderService _recommender = null!;
+    private CountryRankingService _countryRanking = null!;
 
     private OsuWindowTracker _osuTracker = null!;
     private GlobalHotkeyManager _hotkeyManager = null!;
@@ -43,6 +44,8 @@ public partial class App : System.Windows.Application
     private LiveHudWindow _liveHudWindow = null!;
     private BridgeController _bridge = null!;
     private bool? _lastReportedOsuFullscreen;
+    private long _lastReportedBeatmapId;
+    private string _lastReportedCountryCode = string.Empty;
     private bool _wasOsuRunning;
     private bool _wasOsuForegroundVisible;
     private bool _liveHudQuickHidden;
@@ -93,6 +96,7 @@ public partial class App : System.Windows.Application
         _sessionTracker = new SessionTrackerService(initialDailyPpGoal: _settings.Current.DailyPpGoal);
         _multiplayerWatcher = new MultiplayerWatcherService();
         _recommender = new MapRecommenderService(_profileService, _mirrorApi);
+        _countryRanking = new CountryRankingService();
         AppDomain.CurrentDomain.ProcessExit += (_, _) => _tosuManager.Dispose();
 
         _library.Configure(_settings.Current.OsuDirectory);
@@ -119,6 +123,7 @@ public partial class App : System.Windows.Application
             tosuManager: _tosuManager,
             sessionTracker: _sessionTracker,
             recommender: _recommender,
+            countryRanking: _countryRanking,
             getOsuState: () => _osuTracker.CurrentState,
             getStandaloneMode: () => _overlayWindow.IsStandaloneMode,
             getHotkeyError: () => _hotkeyManager.LastError,
@@ -257,10 +262,17 @@ public partial class App : System.Windows.Application
                 {
                     Volatile.Write(ref _hudRefreshQueued, 0);
                     RefreshLiveHud();
-                    var latestFs = _telemetry.Latest.OsuFullscreen;
-                    if (_lastReportedOsuFullscreen != latestFs)
+                    var latestData = _telemetry.Latest;
+                    var latestFs = latestData.OsuFullscreen;
+                    var mapOrCountryChanged =
+                        latestData.BeatmapId != _lastReportedBeatmapId ||
+                        !string.Equals(latestData.ProfileCountryCode, _lastReportedCountryCode, StringComparison.Ordinal);
+
+                    if (_lastReportedOsuFullscreen != latestFs || mapOrCountryChanged)
                     {
                         _lastReportedOsuFullscreen = latestFs;
+                        _lastReportedBeatmapId = latestData.BeatmapId;
+                        _lastReportedCountryCode = latestData.ProfileCountryCode;
                         _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
                     }
                 });
@@ -376,13 +388,16 @@ public partial class App : System.Windows.Application
 
     private void RefreshLiveHud()
     {
+        var latest = _telemetry.Latest;
+        var countryBadge = latest.BeatmapId > 0 ? _countryRanking.GetCachedHudBadge(latest.BeatmapId) : null;
         _liveHudWindow.UpdateHud(
             _osuTracker.CurrentState,
-            _telemetry.Latest,
+            latest,
             _settings.Current,
             _overlayWindow.IsOverlayVisible,
             _osuTracker.OsuWindowHandle,
-            _liveHudQuickHidden);
+            _liveHudQuickHidden,
+            countryBadge);
     }
 
     private void RefreshFloatingHandle()
@@ -739,6 +754,7 @@ public partial class App : System.Windows.Application
         _library.Dispose();
         _mirrorApi.Dispose();
         _profileService.Dispose();
+        _countryRanking.Dispose();
         _telemetry.Dispose();
         _tosuManager.Dispose();
         _singleInstanceMutex?.ReleaseMutex();

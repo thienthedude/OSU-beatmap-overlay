@@ -1,5 +1,7 @@
 import type {
   AppSettings,
+  BeatmapCountryRankingRequest,
+  BeatmapCountryRankingResult,
   BeatmapSearchQuery,
   BeatmapSearchResult,
   BeatmapsetItem,
@@ -194,6 +196,10 @@ class HostBridgeClient {
 
   public lookupBeatmap(beatmapsetId?: number, beatmapId?: number) {
     return this.call<BeatmapsetItem | null>('beatmaps.lookup', { beatmapsetId, beatmapId });
+  }
+
+  public getBeatmapCountryRanking(req: BeatmapCountryRankingRequest) {
+    return this.call<BeatmapCountryRankingResult>('beatmaps.getCountryRanking', req);
   }
 
   public getRecommendations(req: RecommendationRequest) {

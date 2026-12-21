@@ -5,9 +5,9 @@ using OsuBeatOverlay.Core.Models;
 namespace OsuBeatOverlay.Core.Services;
 
 /// <summary>
-/// Exports a matching self-contained HTML Live PP HUD widget into tosu's static/ folder
+/// Exports a matching self-contained HTML Live PP HUD Pro widget into tosu's static/ folder
 /// (static/OsuBeatOverlayHUD/) so users who opt in to tosu's In-Game Overlay can display
-/// the exact OsuBeatOverlay Live PP HUD directly inside osu! Exclusive Fullscreen.
+/// the exact OsuBeatOverlay Live PP HUD Pro (PP, Hits, Early/Late Bar, Strain Graph) inside osu! Exclusive Fullscreen.
 /// </summary>
 public static class TosuIngameHudExporter
 {
@@ -16,10 +16,10 @@ public static class TosuIngameHudExporter
     private const string MetadataText = """
         Usecase: ingame, obs
         Name: OsuBeatOverlay Live PP HUD
-        Version: 1.2.0
+        Version: 1.3.0
         Author: OsuBeatOverlay
         CompatibleWith: tosu
-        Resolution: 480x165
+        Resolution: 480x220
         """;
 
     public static string EnsureIngameHudAssets(string tosuExePath, AppSettings? settings)
@@ -75,11 +75,12 @@ public static class TosuIngameHudExporter
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <title>OsuBeatOverlay Live PP HUD</title>
+          <title>OsuBeatOverlay Live PP HUD Pro</title>
           <style>
             :root {
               --hue: 333;
               --accent: hsl(var(--hue), 85%, 64%);
+              --accent-soft: hsla(var(--hue), 85%, 64%, 0.60);
               --accent-border: hsla(var(--hue), 85%, 64%, 0.55);
               --accent-dim: hsla(var(--hue), 85%, 64%, 0.16);
               --hud-opacity: 0.92;
@@ -106,7 +107,7 @@ public static class TosuIngameHudExporter
               transform: translateY(0);
             }
             .card {
-              background: rgba(19, 14, 20, 0.90);
+              background: rgba(19, 14, 20, 0.91);
               border: 1.2px solid var(--accent-border);
               border-radius: 12px;
               box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
@@ -114,7 +115,7 @@ public static class TosuIngameHudExporter
               color: #ffffff;
               display: flex;
               flex-direction: column;
-              gap: 5px;
+              gap: 6px;
               font-variant-numeric: tabular-nums;
             }
             .meta {
@@ -150,6 +151,12 @@ public static class TosuIngameHudExporter
               background: rgba(255, 102, 171, 0.18);
               border-color: rgba(255, 102, 171, 0.45);
               color: #ff98c8;
+              font-size: 9.5px;
+            }
+            .badge-ctry {
+              background: rgba(250, 204, 21, 0.18);
+              border-color: rgba(250, 204, 21, 0.55);
+              color: #fde047;
               font-size: 9.5px;
             }
             .accur {
@@ -272,6 +279,62 @@ public static class TosuIngameHudExporter
               color: rgba(216, 200, 212, 0.74);
             }
             .ratio.hidden { display: none; }
+
+            /* Live HUD Pro: Hit Error Bar & Strain Graph */
+            .pro-box {
+              background: rgba(255, 255, 255, 0.09);
+              border: 1px solid rgba(255, 255, 255, 0.10);
+              border-radius: 6px;
+              padding: 3px 6px;
+            }
+            .pro-box.hidden { display: none; }
+            .err-row {
+              display: flex;
+              align-items: center;
+              gap: 5px;
+            }
+            .err-tag {
+              font-size: 8px;
+              font-weight: 800;
+              letter-spacing: 0.04em;
+            }
+            .err-tag.early { color: rgba(96, 213, 255, 0.85); }
+            .err-tag.late { color: rgba(251, 113, 133, 0.85); }
+            .err-svg {
+              flex: 1;
+              height: 14px;
+              min-width: 120px;
+              display: block;
+            }
+            .err-val {
+              min-width: 46px;
+              text-align: right;
+              font-size: 8.5px;
+              font-weight: 800;
+              color: rgba(228, 216, 224, 0.88);
+            }
+            .strain-hdr {
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              margin-bottom: 2px;
+            }
+            .strain-lbl {
+              font-size: 7.5px;
+              font-weight: 800;
+              color: rgba(255, 255, 255, 0.68);
+              letter-spacing: 0.06em;
+            }
+            .strain-time {
+              font-size: 8px;
+              font-weight: 700;
+              color: rgba(224, 207, 216, 0.72);
+            }
+            .strain-svg {
+              width: 100%;
+              height: 26px;
+              display: block;
+            }
           </style>
         </head>
         <body>
@@ -282,6 +345,7 @@ public static class TosuIngameHudExporter
                   <span id="starBadge" class="badge hidden">★ 0.00</span>
                   <span id="keyBadge" class="badge badge-key hidden">4K</span>
                   <span id="modsBadge" class="badge badge-mods hidden">+DT</span>
+                  <span id="ctryBadge" class="badge badge-ctry hidden">VN #1</span>
                 </div>
                 <span id="accUr" class="accur"></span>
               </div>
@@ -333,13 +397,49 @@ public static class TosuIngameHudExporter
                   <div id="ratio" class="ratio hidden"></div>
                 </div>
               </div>
+
+              <!-- Live HUD Pro: Early / Late Hit Error Bar -->
+              <div id="hitErrorBox" class="pro-box hidden">
+                <div class="err-row">
+                  <span class="err-tag early">EARLY</span>
+                  <svg id="errSvg" class="err-svg" viewBox="0 0 180 14" preserveAspectRatio="none">
+                    <rect x="0" y="5.25" width="180" height="3.5" rx="1.75" fill="rgba(255,255,255,0.22)" />
+                    <rect x="34.6" y="5.25" width="110.8" height="3.5" rx="1.75" fill="rgba(74,222,128,0.28)" />
+                    <rect x="67.1" y="5.25" width="45.8" height="3.5" rx="1.75" fill="rgba(96,213,255,0.42)" />
+                    <rect x="89.2" y="1" width="1.6" height="12" fill="rgba(255,255,255,0.92)" />
+                    <g id="errTicks"></g>
+                    <circle id="errMeanDot" cx="90" cy="7" r="2.8" fill="#ffffff" />
+                  </svg>
+                  <span class="err-tag late">LATE</span>
+                  <span id="errSummary" class="err-val">0.0ms</span>
+                </div>
+              </div>
+
+              <!-- Live HUD Pro: Difficulty Strain Graph -->
+              <div id="strainBox" class="pro-box hidden">
+                <div class="strain-hdr">
+                  <span class="strain-lbl">STRAIN</span>
+                  <span id="strainTimer" class="strain-time"></span>
+                </div>
+                <svg class="strain-svg" viewBox="0 0 260 26" preserveAspectRatio="none">
+                  <defs>
+                    <clipPath id="strainClip"><rect id="strainClipRect" x="0" y="0" width="0" height="26" /></clipPath>
+                  </defs>
+                  <polygon id="strainUpcoming" points="" fill="rgba(255,255,255,0.28)" />
+                  <polygon id="strainPlayed" points="" fill="var(--accent-soft)" clip-path="url(#strainClip)" />
+                  <polyline id="strainContour" points="" fill="none" stroke="var(--accent)" stroke-width="1.35" stroke-linejoin="round" opacity="0.92" />
+                  <rect id="strainHead" x="0" y="0" width="1.8" height="26" fill="rgba(255,255,255,0.95)" visibility="hidden" />
+                </svg>
+              </div>
             </div>
           </div>
 
           <script>
             const $ = (id) => document.getElementById(id);
-            let cfg = { accentHue: 333, showPp: true, showHits: true, showInMenu: false, opacity: 0.92 };
+            let cfg = { accentHue: 333, showPp: true, showHits: true, showStrainGraph: true, showHitError: true, showInMenu: false, opacity: 0.92 };
             let latestData = null;
+            let preciseHitErrors = [];
+            let cachedStrainKey = '';
 
             function applyConfig() {
               document.documentElement.style.setProperty('--hue', String(cfg.accentHue ?? 333));
@@ -371,11 +471,130 @@ public static class TosuIngameHudExporter
               return { bg: '#161620', fg: '#ffd966', gold: true };
             }
 
+            function fmtSec(ms) {
+              const s = Math.max(0, Math.floor(ms / 1000));
+              return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+            }
+
+            function renderHitError(errors, isPlaying) {
+              const ticksG = $('errTicks');
+              const dot = $('errMeanDot');
+              const summary = $('errSummary');
+              if (!isPlaying || !errors || errors.length === 0) {
+                ticksG.innerHTML = '';
+                dot.setAttribute('cx', '90');
+                dot.setAttribute('fill', '#ffffff');
+                summary.textContent = isPlaying ? '0.0ms' : 'READY';
+                summary.style.color = 'rgba(216,200,212,0.72)';
+                return;
+              }
+              const slice = errors.slice(-32).filter((v) => typeof v === 'number' && Math.abs(v) <= 250);
+              if (slice.length === 0) return;
+              let sum = 0;
+              let html = '';
+              const n = slice.length;
+              for (let i = 0; i < n; i++) {
+                const v = Math.max(-65, Math.min(65, slice[i]));
+                sum += slice[i];
+                const px = (90 + (v / 65) * 87.5 - 0.9).toFixed(1);
+                const col = Math.abs(v) <= 16.5 ? '#60d5ff' : (v < 0 ? '#4ade80' : '#fb7185');
+                const op = (0.35 + 0.65 * ((i + 1) / n)).toFixed(2);
+                html += `<rect x="${px}" y="3" width="1.8" height="8" fill="${col}" opacity="${op}" />`;
+              }
+              ticksG.innerHTML = html;
+              const mean = sum / n;
+              const mx = (90 + (Math.max(-65, Math.min(65, mean)) / 65) * 86.5).toFixed(1);
+              dot.setAttribute('cx', mx);
+              dot.setAttribute('fill', Math.abs(mean) <= 3 ? '#ffffff' : (mean < 0 ? '#60d5ff' : '#fb7185'));
+              if (Math.abs(mean) < 1.5) {
+                summary.textContent = (mean >= 0 ? '+' : '') + mean.toFixed(1) + 'ms';
+                summary.style.color = '#ffffff';
+              } else if (mean < 0) {
+                summary.textContent = mean.toFixed(1) + 'ms E';
+                summary.style.color = '#60d5ff';
+              } else {
+                summary.textContent = '+' + mean.toFixed(1) + 'ms L';
+                summary.style.color = '#fb7185';
+              }
+            }
+
+            function renderStrain(d, isPlaying) {
+              const series = d?.performance?.graph?.series;
+              if (!cfg.showStrainGraph || !Array.isArray(series) || series.length === 0) {
+                $('strainBox').classList.add('hidden');
+                return;
+              }
+              let rawLen = 0;
+              for (const s of series) {
+                if (Array.isArray(s?.data) && s.data.length > rawLen) rawLen = s.data.length;
+              }
+              if (rawLen < 4) {
+                $('strainBox').classList.add('hidden');
+                return;
+              }
+              $('strainBox').classList.remove('hidden');
+
+              const checksum = d?.beatmap?.checksum || '';
+              const totalSr = Number(d?.beatmap?.stats?.stars?.total ?? 0).toFixed(2);
+              const key = `${checksum}:${rawLen}:${totalSr}`;
+              if (key !== cachedStrainKey) {
+                cachedStrainKey = key;
+                const combined = new Float64Array(rawLen);
+                for (const s of series) {
+                  if (!Array.isArray(s?.data)) continue;
+                  for (let i = 0; i < Math.min(rawLen, s.data.length); i++) {
+                    const v = Number(s.data[i]);
+                    if (v > 0) combined[i] += v;
+                  }
+                }
+                const B = 48;
+                const buckets = new Float64Array(B);
+                let maxV = 0.0001;
+                for (let b = 0; b < B; b++) {
+                  const st = Math.floor((b * rawLen) / B);
+                  const en = Math.min(rawLen, Math.max(st + 1, Math.ceil(((b + 1) * rawLen) / B)));
+                  let sum = 0, peak = 0;
+                  for (let i = st; i < en; i++) { sum += combined[i]; if (combined[i] > peak) peak = combined[i]; }
+                  const val = (sum / (en - st)) * 0.45 + peak * 0.55;
+                  buckets[b] = val;
+                  if (val > maxV) maxV = val;
+                }
+                const step = 260 / (B - 1);
+                let linePts = '';
+                for (let b = 0; b < B; b++) {
+                  const x = (b * step).toFixed(1);
+                  const y = (26 - Math.max(2, (buckets[b] / maxV) * 23)).toFixed(1);
+                  linePts += `${x},${y} `;
+                }
+                const polyPts = `0,26 ${linePts}260,26`;
+                $('strainUpcoming').setAttribute('points', polyPts);
+                $('strainPlayed').setAttribute('points', polyPts);
+                $('strainContour').setAttribute('points', linePts.trim());
+              }
+
+              const liveMs = Number(d?.beatmap?.time?.live ?? 0);
+              const firstObj = Math.max(0, Number(d?.beatmap?.time?.firstObject ?? 0));
+              const lastObj = Number(d?.beatmap?.time?.lastObject ?? 0);
+              const lenMs = lastObj > firstObj ? lastObj : Number(d?.beatmap?.time?.mp3Length ?? 0);
+              const ratio = isPlaying && lenMs > 0 ? Math.max(0, Math.min(1, (liveMs - firstObj) / Math.max(1, lenMs - firstObj))) : 0;
+              const px = ratio * 260;
+
+              $('strainTimer').textContent = lenMs > 0 ? (isPlaying ? `${fmtSec(liveMs)} / ${fmtSec(lenMs)}` : fmtSec(lenMs)) : '';
+              if (px >= 1) {
+                $('strainClipRect').setAttribute('width', px.toFixed(1));
+                $('strainHead').setAttribute('x', Math.max(0, Math.min(258.2, px - 0.9)).toFixed(1));
+                $('strainHead').setAttribute('visibility', 'visible');
+              } else {
+                $('strainClipRect').setAttribute('width', '0');
+                $('strainHead').setAttribute('visibility', 'hidden');
+              }
+            }
+
             function render(d) {
               latestData = d;
               const stateNum = Number(d?.state?.number ?? 0);
               const isPlayingOrResults = stateNum === 2 || stateNum === 7;
-              const anySection = cfg.showPp || cfg.showHits;
+              const anySection = cfg.showPp || cfg.showHits || cfg.showStrainGraph || cfg.showHitError;
               const shouldShow = anySection && (isPlayingOrResults || cfg.showInMenu);
 
               $('wrap').classList.toggle('visible', shouldShow);
@@ -424,6 +643,26 @@ public static class TosuIngameHudExporter
                 $('modsBadge').classList.add('hidden');
               }
 
+              // Live Country Rank pill if in-game leaderboard is set to country
+              const lbType = String(d?.settings?.leaderboard?.type?.name ?? '').toLowerCase();
+              const myName = String(d?.profile?.name ?? d?.play?.playerName ?? '').toLowerCase();
+              let myPos = 0;
+              if (lbType === 'country' && myName) {
+                if (Array.isArray(d?.leaderboard)) {
+                  const found = d.leaderboard.find((s) => String(s?.name ?? '').toLowerCase() === myName);
+                  myPos = Number(found?.position ?? 0);
+                } else if (d?.leaderboard?.ourplayer?.position) {
+                  myPos = Number(d.leaderboard.ourplayer.position);
+                }
+              }
+              if (myPos > 0) {
+                const cc = String(d?.profile?.countryCode?.name ?? 'CTRY').toUpperCase();
+                $('ctryBadge').textContent = `${cc} #${myPos}`;
+                $('ctryBadge').classList.remove('hidden');
+              } else {
+                $('ctryBadge').classList.add('hidden');
+              }
+
               const acc = Number(scoreSrc?.accuracy ?? 0);
               const ur = Number(scoreSrc?.unstableRate ?? d?.play?.unstableRate ?? 0);
               $('accUr').textContent = isPlayingOrResults && acc > 0
@@ -433,6 +672,7 @@ public static class TosuIngameHudExporter
               const metaVisible = !$('starBadge').classList.contains('hidden')
                 || !$('keyBadge').classList.contains('hidden')
                 || !$('modsBadge').classList.contains('hidden')
+                || !$('ctryBadge').classList.contains('hidden')
                 || $('accUr').textContent.length > 0;
               $('meta').classList.toggle('hidden', !metaVisible);
 
@@ -529,6 +769,17 @@ public static class TosuIngameHudExporter
                   $('ratio').classList.add('hidden');
                 }
               }
+
+              // Live HUD Pro: Hit Error Bar & Strain Graph
+              if (cfg.showHitError && (isPlayingOrResults || cfg.showInMenu)) {
+                $('hitErrorBox').classList.remove('hidden');
+                const fallbackErrors = Array.isArray(d?.play?.hitErrorArray) ? d.play.hitErrorArray : [];
+                renderHitError(preciseHitErrors.length > 0 ? preciseHitErrors : fallbackErrors, isPlayingOrResults);
+              } else {
+                $('hitErrorBox').classList.add('hidden');
+              }
+
+              renderStrain(d, isPlayingOrResults);
             }
 
             function connectWs() {
@@ -544,7 +795,25 @@ public static class TosuIngameHudExporter
               ws.onclose = () => setTimeout(connectWs, 1500);
               ws.onerror = () => { try { ws.close(); } catch {} };
             }
+
+            function connectPreciseWs() {
+              const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+              const host = location.host || '127.0.0.1:24050';
+              const ws = new WebSocket(`${proto}//${host}/websocket/v2/precise`);
+              ws.onmessage = (ev) => {
+                try {
+                  const payload = JSON.parse(ev.data);
+                  if (Array.isArray(payload?.hitErrors)) {
+                    preciseHitErrors = payload.hitErrors;
+                  }
+                } catch {}
+              };
+              ws.onclose = () => setTimeout(connectPreciseWs, 1800);
+              ws.onerror = () => { try { ws.close(); } catch {} };
+            }
+
             connectWs();
+            connectPreciseWs();
           </script>
         </body>
         </html>

@@ -27,6 +27,7 @@ public sealed class BridgeController
     private readonly TosuProcessManager _tosuManager;
     private readonly SessionTrackerService _sessionTracker;
     private readonly MapRecommenderService _recommender;
+    private readonly CountryRankingService _countryRanking;
 
     private readonly Func<OsuWindowState> _getOsuState;
     private readonly Func<bool> _getStandaloneMode;
@@ -45,6 +46,7 @@ public sealed class BridgeController
     private CancellationTokenSource? _activeSearchCts;
     private CancellationTokenSource? _activeProfileCts;
     private CancellationTokenSource? _activeRecommendCts;
+    private CancellationTokenSource? _activeCountryRankCts;
 
     public BridgeController(
         SettingsService settings,
@@ -58,6 +60,7 @@ public sealed class BridgeController
         TosuProcessManager tosuManager,
         SessionTrackerService sessionTracker,
         MapRecommenderService recommender,
+        CountryRankingService countryRanking,
         Func<OsuWindowState> getOsuState,
         Func<bool> getStandaloneMode,
         Func<string> getHotkeyError,
@@ -83,6 +86,7 @@ public sealed class BridgeController
         _tosuManager = tosuManager;
         _sessionTracker = sessionTracker;
         _recommender = recommender;
+        _countryRanking = countryRanking;
         _getOsuState = getOsuState;
         _getStandaloneMode = getStandaloneMode;
         _getHotkeyError = getHotkeyError;
@@ -120,6 +124,7 @@ public sealed class BridgeController
                 "app.getInitState" => BuildInitState(),
                 "beatmaps.search" => await HandleSearchAsync(req.Params),
                 "beatmaps.lookup" => await HandleLookupAsync(req.Params),
+                "beatmaps.getCountryRanking" => await HandleGetCountryRankingAsync(req.Params),
                 "recommendations.get" => await HandleGetRecommendationsAsync(req.Params),
                 "profile.get" => await HandleGetProfileAsync(req.Params),
                 "profile.getLocalRecent" => await HandleGetLocalRecentAsync(),
@@ -195,6 +200,16 @@ public sealed class BridgeController
             MonitorCount = Screen.AllScreens.Length,
             TosuIngameOverlayActive = _tosuManager.IsIngameOverlayActive,
             TosuIngameOverlayUrl = _tosuManager.GetIngameHudUrl(_settings.Current.TelemetryEndpoint),
+            CurrentBeatmapId = _telemetry.Latest.BeatmapId,
+            CurrentBeatmapsetId = _telemetry.Latest.BeatmapsetId,
+            CurrentBeatmapChecksum = _telemetry.Latest.BeatmapChecksum,
+            CurrentBeatmapTitle = _telemetry.Latest.BeatmapTitle,
+            CurrentBeatmapArtist = _telemetry.Latest.BeatmapArtist,
+            CurrentBeatmapVersion = _telemetry.Latest.BeatmapVersion,
+            CurrentBeatmapModeInt = _telemetry.Latest.ModeInt,
+            DetectedCountryCode = _telemetry.Latest.ProfileCountryCode,
+            InGameLeaderboardType = _telemetry.Latest.LeaderboardType,
+            InGameRank = _telemetry.Latest.InGameRank,
         };
     }
 
@@ -312,6 +327,54 @@ public sealed class BridgeController
 
         var reference = new ParsedBeatmapReference(setId, bmId, $"{setId ?? bmId}");
         return await _mirrorApi.ResolveReferenceAsync(reference, _settings.Current.PreferredMirror, _library.IsOwned);
+    }
+
+    private async Task<BeatmapCountryRankingResult> HandleGetCountryRankingAsync(JsonElement? payload)
+    {
+        _activeCountryRankCts?.Cancel();
+        _activeCountryRankCts?.Dispose();
+        _activeCountryRankCts = new CancellationTokenSource();
+        var ct = _activeCountryRankCts.Token;
+
+        var req = payload.HasValue
+            ? JsonSerializer.Deserialize<BeatmapCountryRankingRequest>(payload.Value.GetRawText(), JsonOptions) ?? new BeatmapCountryRankingRequest()
+            : new BeatmapCountryRankingRequest();
+
+        var latest = _telemetry.Latest;
+        if (req.BeatmapId <= 0 && latest.Connected && latest.BeatmapId > 0)
+        {
+            req.BeatmapId = latest.BeatmapId;
+            req.BeatmapsetId = latest.BeatmapsetId;
+            req.BeatmapChecksum = latest.BeatmapChecksum;
+            req.Mode = latest.ModeInt switch
+            {
+                1 => "taiko",
+                2 => "fruits",
+                3 => "mania",
+                _ => "osu",
+            };
+        }
+
+        if (string.IsNullOrWhiteSpace(req.CountryCode))
+        {
+            req.CountryCode = !string.IsNullOrWhiteSpace(latest.ProfileCountryCode)
+                ? latest.ProfileCountryCode
+                : "VN";
+        }
+
+        if (string.IsNullOrWhiteSpace(req.Username))
+        {
+            var settings = _settings.Current;
+            req.Username = !string.IsNullOrWhiteSpace(settings.OsuUsername)
+                ? settings.OsuUsername
+                : (!string.IsNullOrWhiteSpace(latest.ProfileName) ? latest.ProfileName : _library.DetectOsuUsername());
+        }
+
+        return await _countryRanking.GetBeatmapCountryRankingAsync(
+            req,
+            _library.ResolvedOsuDirectory,
+            latest,
+            ct);
     }
 
     private async Task<RecommendationResult> HandleGetRecommendationsAsync(JsonElement? payload)

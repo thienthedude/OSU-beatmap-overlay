@@ -10,6 +10,7 @@ import {
   Search,
   Settings,
   Sparkles,
+  Trophy,
   User,
   X,
 } from 'lucide-react';
@@ -19,8 +20,8 @@ import { hostBridge } from '../services/hostBridge';
 
 interface HeaderBarProps {
   lang: LangCode;
-  activeTab: 'beatmaps' | 'recommend' | 'profile';
-  onTabChange: (tab: 'beatmaps' | 'recommend' | 'profile') => void;
+  activeTab: 'beatmaps' | 'recommend' | 'countryRank' | 'profile';
+  onTabChange: (tab: 'beatmaps' | 'recommend' | 'countryRank' | 'profile') => void;
   profileLabel?: string;
   status: HostStatus;
   hotkey: string;
@@ -161,6 +162,20 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>{t.navRecommend}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'countryRank'}
+              onClick={() => onTabChange('countryRank')}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all duration-150 ${
+                activeTab === 'countryRank'
+                  ? 'bg-osu-accent text-osu-bgDeep shadow-[0_0_14px_hsla(var(--osu-hue),86%,65%,0.38)]'
+                  : 'text-white/70 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Trophy className="w-3.5 h-3.5" />
+              <span>{t.navCountryRank}</span>
             </button>
             <button
               type="button"

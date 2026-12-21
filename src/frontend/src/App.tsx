@@ -23,6 +23,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { AudioPreviewBar } from './components/AudioPreviewBar';
 import { ProfileView } from './components/ProfileView';
 import { RecommenderView } from './components/RecommenderView';
+import { CountryRankingView } from './components/CountryRankingView';
 
 const DEFAULT_SETTINGS: AppSettings = {
   language: 'vi',
@@ -114,7 +115,7 @@ export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [ready, setReady] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'beatmaps' | 'recommend' | 'profile'>('beatmaps');
+  const [activeTab, setActiveTab] = useState<'beatmaps' | 'recommend' | 'countryRank' | 'profile'>('beatmaps');
   const [profileBundle, setProfileBundle] = useState<ProfileBundle | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileMode, setProfileMode] = useState<string>('');
@@ -427,7 +428,7 @@ export const App: React.FC = () => {
     [detectedUsername, profileBundle?.profile?.username]
   );
 
-  const handleTabChange = (tab: 'beatmaps' | 'recommend' | 'profile') => {
+  const handleTabChange = (tab: 'beatmaps' | 'recommend' | 'countryRank' | 'profile') => {
     setActiveTab(tab);
     if (tab === 'profile') {
       loadProfile(profileBundle?.profile?.username || settings.osuUsername || detectedUsername, profileMode);
@@ -580,6 +581,16 @@ export const App: React.FC = () => {
             onQuickDownload={handleQuickDownloadFromProfile}
             onSearchInBeatmaps={handleSearchFromProfile}
           />
+        ) : activeTab === 'countryRank' ? (
+          <main className="relative z-10 flex-1 overflow-y-auto px-4 py-4" style={{ scrollbarGutter: 'stable' }}>
+            <CountryRankingView
+              lang={settings.language}
+              status={status}
+              username={profileBundle?.profile?.username || settings.osuUsername || detectedUsername}
+              defaultCountryCode={profileBundle?.profile?.countryCode || status.detectedCountryCode || 'VN'}
+              onInspectBeatmap={setInspectItem}
+            />
+          </main>
         ) : activeTab === 'recommend' ? (
           <main className="relative z-10 flex-1 overflow-y-auto px-4 py-4" style={{ scrollbarGutter: 'stable' }}>
             <RecommenderView
@@ -725,6 +736,8 @@ export const App: React.FC = () => {
           item={inspectItem}
           isOwned={inspectItem.owned || ownedIds.has(inspectItem.id)}
           isPlayingPreview={audio.activeTrack?.id === inspectItem.id && audio.isPlaying}
+          username={profileBundle?.profile?.username || settings.osuUsername || detectedUsername}
+          defaultCountryCode={profileBundle?.profile?.countryCode || status.detectedCountryCode || 'VN'}
           onTogglePreview={audio.toggleTrack}
           onDownload={handleDownload}
           onSearchTag={(tag) => setSearchInput(tag)}

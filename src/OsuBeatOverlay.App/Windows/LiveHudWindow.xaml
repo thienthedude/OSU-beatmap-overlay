@@ -12,7 +12,7 @@
         IsHitTestVisible="False"
         TextOptions.TextFormattingMode="Display">
     <Border x:Name="HudCard"
-            Background="#E0130E14"
+            Background="#E6130E14"
             BorderBrush="#80FF66AB"
             BorderThickness="1.2"
             CornerRadius="12"
@@ -56,7 +56,7 @@
                     </DockPanel>
                 </Border>
 
-                <!-- Top compact meta row: Star Rating + KeyCount + Active Mods + Acc/UR -->
+                <!-- Top compact meta row: Star Rating + KeyCount + Active Mods + Country Rank + Acc/UR -->
                 <DockPanel x:Name="MetaTopRow" Margin="0,0,0,5" LastChildFill="False">
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
                         <Border x:Name="StarBadge"
@@ -96,12 +96,28 @@
                                 BorderThickness="1"
                                 CornerRadius="5"
                                 Padding="4,1"
+                                Margin="0,0,5,0"
                                 Visibility="Collapsed">
                             <TextBlock x:Name="ModsText"
                                        Text="+DT"
                                        Foreground="#FFFF98C8"
                                        FontSize="9.5"
                                        FontWeight="ExtraBold" />
+                        </Border>
+
+                        <Border x:Name="CountryRankBadge"
+                                Background="#2EFACC15"
+                                BorderBrush="#88FACC15"
+                                BorderThickness="1"
+                                CornerRadius="5"
+                                Padding="5,1"
+                                Visibility="Collapsed">
+                            <TextBlock x:Name="CountryRankText"
+                                       Text="VN #1"
+                                       Foreground="#FFFDE047"
+                                       FontSize="9.5"
+                                       FontWeight="ExtraBold"
+                                       Typography.NumeralAlignment="Tabular" />
                         </Border>
                     </StackPanel>
 
@@ -245,50 +261,90 @@
                     </StackPanel>
                 </StackPanel>
 
-                <!-- Live HUD Pro: Compact Early / Late Hit Error Bar -->
-                <Grid x:Name="HitErrorSection" Margin="0,6,0,0" Visibility="Collapsed">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="EARLY"
-                               Grid.Column="0"
-                               Foreground="#AA60D5FF"
-                               FontSize="8"
-                               FontWeight="ExtraBold"
-                               VerticalAlignment="Center"
-                               Margin="0,0,6,0" />
-                    <Canvas x:Name="HitErrorCanvas"
-                            Grid.Column="1"
-                            Height="12"
-                            Width="168"
-                            ClipToBounds="True"
-                            VerticalAlignment="Center" />
-                    <TextBlock x:Name="HitErrorSummaryText"
-                               Grid.Column="2"
-                               Text="0.0ms"
-                               Foreground="#FFD8C8D4"
-                               FontSize="8.5"
-                               FontWeight="Bold"
-                               VerticalAlignment="Center"
-                               Margin="6,0,0,0"
-                               MinWidth="48"
-                               TextAlignment="Right"
-                               Typography.NumeralAlignment="Tabular" />
-                </Grid>
+                <!-- Live HUD Pro: Responsive Early / Late Hit Error Bar -->
+                <Border x:Name="HitErrorSection"
+                        Margin="0,7,0,0"
+                        Background="#18FFFFFF"
+                        BorderBrush="#1AFFFFFF"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="6,3"
+                        Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="EARLY"
+                                   Grid.Column="0"
+                                   Foreground="#CC60D5FF"
+                                   FontSize="8"
+                                   FontWeight="ExtraBold"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,5,0" />
+                        <Viewbox Grid.Column="1"
+                                 Stretch="Fill"
+                                 Height="14"
+                                 MinWidth="128"
+                                 VerticalAlignment="Center">
+                            <Canvas x:Name="HitErrorCanvas"
+                                    Height="14"
+                                    Width="180"
+                                    ClipToBounds="True" />
+                        </Viewbox>
+                        <TextBlock Text="LATE"
+                                   Grid.Column="2"
+                                   Foreground="#CCFB7185"
+                                   FontSize="8"
+                                   FontWeight="ExtraBold"
+                                   VerticalAlignment="Center"
+                                   Margin="5,0,5,0" />
+                        <TextBlock x:Name="HitErrorSummaryText"
+                                   Grid.Column="3"
+                                   Text="0.0ms"
+                                   Foreground="#FFE4D8E0"
+                                   FontSize="8.5"
+                                   FontWeight="ExtraBold"
+                                   VerticalAlignment="Center"
+                                   MinWidth="46"
+                                   TextAlignment="Right"
+                                   Typography.NumeralAlignment="Tabular" />
+                    </Grid>
+                </Border>
 
-                <!-- Live HUD Pro: Compact Difficulty Strain Graph with live playhead -->
+                <!-- Live HUD Pro: Responsive Difficulty Strain Graph with contour & live playhead -->
                 <Border x:Name="StrainSection"
                         Margin="0,6,0,0"
-                        Background="#1AFFFFFF"
+                        Background="#18FFFFFF"
+                        BorderBrush="#1EFFFFFF"
+                        BorderThickness="1"
                         CornerRadius="6"
-                        Padding="2,2"
+                        Padding="5,3,5,3"
                         Visibility="Collapsed">
-                    <Canvas x:Name="StrainCanvas"
-                            Height="24"
-                            Width="248"
-                            ClipToBounds="True" />
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,2" LastChildFill="False">
+                            <TextBlock Text="STRAIN"
+                                       DockPanel.Dock="Left"
+                                       Foreground="#AAFFFFFF"
+                                       FontSize="7.5"
+                                       FontWeight="ExtraBold" />
+                            <TextBlock x:Name="StrainTimerText"
+                                       DockPanel.Dock="Right"
+                                       Text=""
+                                       Foreground="#A8E0CFD8"
+                                       FontSize="8"
+                                       FontWeight="Bold"
+                                       Typography.NumeralAlignment="Tabular" />
+                        </DockPanel>
+                        <Viewbox Stretch="Fill" Height="26" MinWidth="220">
+                            <Canvas x:Name="StrainCanvas"
+                                    Height="26"
+                                    Width="260"
+                                    ClipToBounds="True" />
+                        </Viewbox>
+                    </StackPanel>
                 </Border>
             </StackPanel>
         </Border>

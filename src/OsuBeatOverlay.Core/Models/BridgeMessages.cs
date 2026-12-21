@@ -48,4 +48,16 @@ public sealed class HostStatusPayload
     public int MonitorCount { get; set; } = 1;
     public bool TosuIngameOverlayActive { get; set; }
     public string TosuIngameOverlayUrl { get; set; } = string.Empty;
+
+    // Live beatmap & country context from tosu (for 1-click Beatmap Country Ranking)
+    public long CurrentBeatmapId { get; set; }
+    public long CurrentBeatmapsetId { get; set; }
+    public string CurrentBeatmapChecksum { get; set; } = string.Empty;
+    public string CurrentBeatmapTitle { get; set; } = string.Empty;
+    public string CurrentBeatmapArtist { get; set; } = string.Empty;
+    public string CurrentBeatmapVersion { get; set; } = string.Empty;
+    public int CurrentBeatmapModeInt { get; set; }
+    public string DetectedCountryCode { get; set; } = string.Empty;
+    public string InGameLeaderboardType { get; set; } = string.Empty;
+    public int InGameRank { get; set; }
 }

@@ -222,6 +222,206 @@ public sealed partial class LocalRecentPlaysService
         return results;
     }
 
+    public static LocalRecentPlayItem? FindBestLocalScoreForBeatmap(
+        string osuDirectory,
+        long beatmapId,
+        string? beatmapChecksum,
+        int modeInt,
+        string? preferredUsername = null)
+    {
+        if (string.IsNullOrWhiteSpace(osuDirectory) || !Directory.Exists(osuDirectory))
+            return null;
+
+        var scoresDbPath = Path.Combine(osuDirectory, "scores.db");
+        if (!File.Exists(scoresDbPath))
+            return null;
+
+        var osuDbPath = Path.Combine(osuDirectory, "osu!.db");
+        string? resolvedMd5 = !string.IsNullOrWhiteSpace(beatmapChecksum) ? beatmapChecksum.Trim() : null;
+        OsuDbBeatmapMeta? resolvedMeta = null;
+
+        if (File.Exists(osuDbPath))
+        {
+            if (!string.IsNullOrWhiteSpace(resolvedMd5))
+            {
+                var found = LookupBeatmapsInOsuDb(osuDbPath, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { resolvedMd5 });
+                found.TryGetValue(resolvedMd5, out resolvedMeta);
+            }
+            else if (beatmapId > 0)
+            {
+                (resolvedMd5, resolvedMeta) = FindBeatmapInOsuDbById(osuDbPath, beatmapId);
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(resolvedMd5))
+            return null;
+
+        var rawScores = ReadRawScoresFromScoresDb(scoresDbPath)
+            .Where(s => string.Equals(s.BeatmapMd5, resolvedMd5, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (rawScores.Count == 0)
+            return null;
+
+        var modeFiltered = rawScores.Where(s => s.ModeInt == modeInt).ToList();
+        var candidates = modeFiltered.Count > 0 ? modeFiltered : rawScores;
+
+        if (!string.IsNullOrWhiteSpace(preferredUsername))
+        {
+            var userMatches = candidates
+                .Where(s => string.Equals(s.PlayerName, preferredUsername.Trim(), StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (userMatches.Count > 0)
+                candidates = userMatches;
+        }
+
+        var best = candidates.OrderByDescending(s => s.Score).First();
+        var setId = resolvedMeta?.BeatmapsetId ?? 0;
+        var acc = ComputeAccuracy(best.ModeInt, best.CountGeki, best.Count300, best.CountKatu, best.Count100, best.Count50, best.CountMiss);
+        var mods = DecodeMods(best.Mods);
+        var rank = ComputeGrade(best.ModeInt, best.CountGeki, best.Count300, best.CountKatu, best.Count100, best.Count50, best.CountMiss, best.Mods);
+        var playedAtUtc = best.TimestampTicks > 0 && best.TimestampTicks <= DateTime.MaxValue.Ticks
+            ? new DateTime(best.TimestampTicks, DateTimeKind.Utc).ToString("O")
+            : string.Empty;
+
+        return new LocalRecentPlayItem
+        {
+            BeatmapsetId = setId,
+            BeatmapId = resolvedMeta?.BeatmapId ?? beatmapId,
+            BeatmapMd5 = best.BeatmapMd5,
+            Title = resolvedMeta?.Title ?? string.Empty,
+            Artist = resolvedMeta?.Artist ?? string.Empty,
+            Creator = resolvedMeta?.Creator ?? string.Empty,
+            Version = resolvedMeta?.Version ?? string.Empty,
+            CoverUrl = setId > 0 ? $"https://assets.ppy.sh/beatmaps/{setId}/covers/list.jpg" : string.Empty,
+            PreviewUrl = setId > 0 ? $"https://b.ppy.sh/preview/{setId}.mp3" : string.Empty,
+            ModeInt = best.ModeInt,
+            DifficultyRating = resolvedMeta?.GetStarRating(best.ModeInt) ?? 0,
+            PlayerName = best.PlayerName,
+            Rank = rank,
+            Accuracy = Math.Round(acc, 2),
+            Score = best.Score,
+            MaxCombo = best.MaxCombo,
+            Perfect = best.Perfect,
+            Mods = mods,
+            CountGeki = best.CountGeki,
+            Count300 = best.Count300,
+            CountKatu = best.CountKatu,
+            Count100 = best.Count100,
+            Count50 = best.Count50,
+            CountMiss = best.CountMiss,
+            PlayedAt = playedAtUtc,
+        };
+    }
+
+    private static (string? Md5, OsuDbBeatmapMeta? Meta) FindBeatmapInOsuDbById(string path, long targetBeatmapId)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var br = new BinaryReader(fs, Encoding.UTF8, leaveOpen: false);
+
+            var version = br.ReadInt32();
+            _ = br.ReadInt32(); // folder count
+            _ = br.ReadBoolean(); // account unlocked
+            _ = br.ReadInt64(); // unlock date
+            _ = ReadOsuString(br); // player name
+            var numBeatmaps = br.ReadInt32();
+
+            for (var i = 0; i < numBeatmaps && fs.Position < fs.Length; i++)
+            {
+                if (version < 20191106)
+                    _ = br.ReadInt32();
+
+                var artist = ReadOsuString(br);
+                _ = ReadOsuString(br);
+                var title = ReadOsuString(br);
+                _ = ReadOsuString(br);
+                var creator = ReadOsuString(br);
+                var difficulty = ReadOsuString(br);
+                _ = ReadOsuString(br);
+                var md5 = ReadOsuString(br);
+                _ = ReadOsuString(br);
+
+                _ = br.ReadByte();
+                _ = br.ReadUInt16();
+                _ = br.ReadUInt16();
+                _ = br.ReadUInt16();
+                _ = br.ReadInt64();
+
+                fs.Seek(version < 20140609 ? 4 : 16, SeekOrigin.Current);
+                _ = br.ReadDouble();
+
+                var stars = new double[4];
+                if (version >= 20140609)
+                {
+                    for (var modeIdx = 0; modeIdx < 4; modeIdx++)
+                    {
+                        var pairCount = br.ReadInt32();
+                        for (var p = 0; p < pairCount; p++)
+                        {
+                            _ = br.ReadByte();
+                            var modBits = br.ReadInt32();
+                            var valueMarker = br.ReadByte();
+                            double starVal = valueMarker == 0x0c ? br.ReadSingle() : br.ReadDouble();
+                            if (modBits == 0)
+                                stars[modeIdx] = starVal;
+                        }
+                    }
+                }
+
+                fs.Seek(12, SeekOrigin.Current);
+                var timingCount = br.ReadInt32();
+                if (timingCount > 0)
+                    fs.Seek((long)timingCount * 17, SeekOrigin.Current);
+
+                var bmId = br.ReadInt32();
+                var bmSetId = br.ReadInt32();
+                _ = br.ReadInt32();
+
+                fs.Seek(4, SeekOrigin.Current);
+                _ = br.ReadInt16();
+                _ = br.ReadSingle();
+                _ = br.ReadByte();
+                _ = ReadOsuString(br);
+                _ = ReadOsuString(br);
+                _ = br.ReadInt16();
+                _ = ReadOsuString(br);
+                _ = br.ReadBoolean();
+                _ = br.ReadInt64();
+                _ = br.ReadBoolean();
+                _ = ReadOsuString(br);
+                _ = br.ReadInt64();
+                fs.Seek(5, SeekOrigin.Current);
+                if (version < 20140609)
+                    _ = br.ReadInt16();
+                _ = br.ReadInt32();
+                _ = br.ReadByte();
+
+                if (bmId == targetBeatmapId)
+                {
+                    var meta = new OsuDbBeatmapMeta
+                    {
+                        Artist = artist,
+                        Title = title,
+                        Creator = creator,
+                        Version = difficulty,
+                        BeatmapId = bmId,
+                        BeatmapsetId = bmSetId,
+                    };
+                    Array.Copy(stars, meta.NomodStars, 4);
+                    return (md5, meta);
+                }
+            }
+        }
+        catch
+        {
+            // Ignore partial osu!.db read
+        }
+
+        return (null, null);
+    }
+
     private sealed record RawLocalScore(
         int ModeInt,
         string BeatmapMd5,

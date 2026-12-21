@@ -57,6 +57,16 @@ export interface HostStatus {
   monitorCount?: number;
   tosuIngameOverlayActive?: boolean;
   tosuIngameOverlayUrl?: string;
+  currentBeatmapId?: number;
+  currentBeatmapsetId?: number;
+  currentBeatmapChecksum?: string;
+  currentBeatmapTitle?: string;
+  currentBeatmapArtist?: string;
+  currentBeatmapVersion?: string;
+  currentBeatmapModeInt?: number;
+  detectedCountryCode?: string;
+  inGameLeaderboardType?: string;
+  inGameRank?: number;
 }
 
 export interface BeatmapCovers {
@@ -386,6 +396,69 @@ export interface RecommendationResult {
   dna: SkillProfileDna;
   items: RecommendedBeatmapItem[];
   mirrorUsed: string;
+  error?: string | null;
+}
+
+export interface BeatmapRankScoreEntry {
+  globalRank: number;
+  countryRank: number;
+  userId: number;
+  username: string;
+  avatarUrl: string;
+  countryCode: string;
+  countryName: string;
+  score: number;
+  accuracy: number;
+  pp?: number | null;
+  maxCombo: number;
+  rank: string;
+  mods: string[];
+  countGeki: number;
+  count300: number;
+  countKatu: number;
+  count100: number;
+  count50: number;
+  countMiss: number;
+  endedAt: string;
+  isCurrentUser: boolean;
+  sourceTag: 'online' | 'tosu' | 'local' | string;
+}
+
+export interface BeatmapCountryRankingRequest {
+  beatmapId: number;
+  beatmapsetId?: number;
+  beatmapChecksum?: string;
+  mode?: string;
+  countryCode?: string;
+  username?: string;
+  classicOnly?: boolean;
+  forceRefresh?: boolean;
+}
+
+export interface BeatmapCountryRankingResult {
+  beatmapId: number;
+  beatmapsetId: number;
+  title: string;
+  artist: string;
+  version: string;
+  mode: string;
+  modeInt: number;
+  countryCode: string;
+  classicOnly: boolean;
+  source: string;
+  totalGlobalFetched: number;
+  countryScores: BeatmapRankScoreEntry[];
+  globalScores: BeatmapRankScoreEntry[];
+  myBestScore?: BeatmapRankScoreEntry | null;
+  myCountryRank?: number | null;
+  myGlobalRank?: number | null;
+  myRankSource: 'top50_match' | 'tosu_ingame_country' | 'local_pb' | 'not_played' | string;
+  pointsToNextCountryRank?: number | null;
+  nextCountryTargetName?: string | null;
+  nextCountryTargetRank?: number | null;
+  pointsToTop50Global?: number | null;
+  top50CutoffScore?: number | null;
+  hasTosuCountryData: boolean;
   error?: string | null;
 }
 
