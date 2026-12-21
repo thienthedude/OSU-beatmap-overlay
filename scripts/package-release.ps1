@@ -1,6 +1,7 @@
 ﻿param(
     [string]$Version = '1.0.0',
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$KeepOldReleases
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,6 +45,13 @@ foreach ($dir in @($selfDir, $lightDir)) {
     if (Test-Path $dir) {
         Get-ChildItem -Path (Join-Path $dir '*') -Include '*.xml','*.pdb' -File -ErrorAction SilentlyContinue | Remove-Item -Force
     }
+}
+
+$releasesRoot = Join-Path $root 'publish\releases'
+if (-not $KeepOldReleases -and (Test-Path $releasesRoot)) {
+    Get-ChildItem -Path $releasesRoot -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -ne "v$Version" } |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
