@@ -84,6 +84,7 @@ public partial class LiveHudWindow : Window
     private string _lastMonitorMode = "OsuMonitor";
     private IntPtr _lastOsuHwnd = IntPtr.Zero;
     private bool _dragUnlocked;
+    private bool _isShowing;
 
     public bool IsDragUnlocked => _dragUnlocked;
     public event Action<double, double>? CustomPositionSaved;
@@ -241,9 +242,18 @@ public partial class LiveHudWindow : Window
             Opacity = 0.98;
             if (!IsVisible)
             {
-                _lastPosX = int.MinValue;
-                Show();
-                UpdateLayout();
+                if (_isShowing) return;
+                _isShowing = true;
+                try
+                {
+                    _lastPosX = int.MinValue;
+                    Show();
+                    UpdateLayout();
+                }
+                finally
+                {
+                    _isShowing = false;
+                }
             }
 
             ApplyClickThroughStyle(clickThrough: false);
@@ -560,12 +570,21 @@ public partial class LiveHudWindow : Window
 
         if (!IsVisible)
         {
-            _lastPosX = int.MinValue;
-            _lastPosY = int.MinValue;
-            _lastPosW = -1;
-            _lastPosH = -1;
-            Show();
-            UpdateLayout();
+            if (_isShowing) return;
+            _isShowing = true;
+            try
+            {
+                _lastPosX = int.MinValue;
+                _lastPosY = int.MinValue;
+                _lastPosW = -1;
+                _lastPosH = -1;
+                Show();
+                UpdateLayout();
+            }
+            finally
+            {
+                _isShowing = false;
+            }
         }
 
         PositionOverOsuIfChanged(osuState, settings.LiveHudPosition, settings.LiveHudCustomXRatio, settings.LiveHudCustomYRatio, _lastMonitorMode, osuHwnd);

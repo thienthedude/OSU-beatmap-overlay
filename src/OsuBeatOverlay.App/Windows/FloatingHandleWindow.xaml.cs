@@ -12,6 +12,7 @@ public partial class FloatingHandleWindow : Window
 {
     private bool _isLeft;
     private int _cachedHue = -1;
+    private bool _isShowing;
 
     public event Action? Clicked;
 
@@ -56,7 +57,18 @@ public partial class FloatingHandleWindow : Window
         SyncAccentHue(accentHue);
 
         if (!IsVisible)
-            Show();
+        {
+            if (_isShowing) return;
+            _isShowing = true;
+            try
+            {
+                Show();
+            }
+            finally
+            {
+                _isShowing = false;
+            }
+        }
 
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero)

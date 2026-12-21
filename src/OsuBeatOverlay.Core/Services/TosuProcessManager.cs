@@ -142,7 +142,9 @@ public sealed partial class TosuProcessManager : IDisposable
             }
             catch
             {
-                needsCopy = true;
+                // At Windows boot, OneDrive Files-On-Demand may temporarily block metadata reads;
+                // prefer our already-staged local copy if present instead of failing startup.
+                needsCopy = false;
             }
         }
 
@@ -154,7 +156,7 @@ public sealed partial class TosuProcessManager : IDisposable
             }
             catch
             {
-                // If an existing copy is locked/in-use, still prefer it over the blocked OneDrive path
+                // If an existing copy is locked/in-use or OneDrive isn't ready yet, still prefer it over the blocked path
                 if (!File.Exists(targetExePath))
                     throw;
             }

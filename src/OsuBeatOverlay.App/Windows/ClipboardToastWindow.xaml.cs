@@ -14,6 +14,7 @@ public partial class ClipboardToastWindow : Window
 {
     private readonly DispatcherTimer _autoHideTimer;
     private BeatmapsetItem? _currentItem;
+    private bool _isShowing;
 
     public event Action<BeatmapsetItem>? DownloadRequested;
     public event Action<BeatmapsetItem>? InspectRequested;
@@ -99,7 +100,18 @@ public partial class ClipboardToastWindow : Window
         }
 
         if (!IsVisible)
-            Show();
+        {
+            if (_isShowing) return;
+            _isShowing = true;
+            try
+            {
+                Show();
+            }
+            finally
+            {
+                _isShowing = false;
+            }
+        }
 
         PositionToast(osuState);
         StartCountdown();

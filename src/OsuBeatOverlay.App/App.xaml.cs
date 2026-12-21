@@ -12,7 +12,12 @@ namespace OsuBeatOverlay.App;
 
 public partial class App : System.Windows.Application
 {
+    private const string SingleInstanceMutexName = @"Global\OsuBeatOverlay_SingleInstance_v1";
+    private const string ActivateEventName = @"Global\OsuBeatOverlay_Activate_v1";
+
     private Mutex? _singleInstanceMutex;
+    private EventWaitHandle? _activateEvent;
+    private volatile bool _isShuttingDown;
 
     private SettingsService _settings = null!;
     private LocalLibraryService _library = null!;
@@ -38,20 +43,42 @@ public partial class App : System.Windows.Application
     private LiveHudWindow _liveHudWindow = null!;
     private BridgeController _bridge = null!;
     private bool? _lastReportedOsuFullscreen;
+    private bool _wasOsuRunning;
     private bool _wasOsuForegroundVisible;
     private bool _liveHudQuickHidden;
     private int _hudRefreshQueued;
+    private DateTimeOffset _lastTosuAutoRetryUtc = DateTimeOffset.MinValue;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        _singleInstanceMutex = new Mutex(true, @"Global\OsuBeatOverlay_SingleInstance_v1", out var isNewInstance);
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += (_, exArgs) =>
+        {
+            if (exArgs.ExceptionObject is Exception ex)
+                LogDiagnosticError("UnhandledException", ex);
+        };
+
+        _singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out var isNewInstance);
         if (!isNewInstance)
         {
+            // Signal the already-running tray instance to pop open the overlay instead of exiting silently!
+            try
+            {
+                using var wakeEvt = EventWaitHandle.OpenExisting(ActivateEventName);
+                wakeEvt.Set();
+            }
+            catch
+            {
+                // Existing instance may still be initializing
+            }
+
             Shutdown();
             return;
         }
+
+        StartSingleInstanceActivationListener();
 
         // Core services
         _settings = new SettingsService();
@@ -111,6 +138,12 @@ public partial class App : System.Windows.Application
         _osuTracker.Start();
 
         var startMinimized = e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
+        if (!startMinimized && _settings.Current.StartWithWindows)
+        {
+            // Keep Windows Startup Run key pointing at the latest executable the user ran manually
+            SettingsService.TryApplyStartupRegistration(true);
+        }
+
         if (startMinimized)
         {
             _trayManager.ShowStartupBalloon(_settings.Current.Language, _settings.Current.Hotkey);
@@ -190,6 +223,14 @@ public partial class App : System.Windows.Application
             RefreshFloatingHandle();
             RefreshLiveHud();
 
+            // When osu! starts up (especially after a Windows reboot where OsuBeatOverlay started early via --minimized),
+            // retry any failed boot-time hotkey registration and ensure managed tosu is running!
+            if (state.IsRunning && !_wasOsuRunning)
+            {
+                EnsureRuntimeServicesHealthyForOsu();
+            }
+            _wasOsuRunning = state.IsRunning;
+
             var isOsuFgVisible = state.IsRunning && state.IsForeground && !state.IsMinimized;
             if (isOsuFgVisible && !_wasOsuForegroundVisible && !_overlayWindow.IsOverlayVisible)
             {
@@ -242,6 +283,7 @@ public partial class App : System.Windows.Application
             Dispatcher.BeginInvoke(() =>
             {
                 _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
+                ScheduleTosuAutoRecoveryIfNeeded();
             });
 
         _downloads.QueueChanged += list =>
@@ -554,8 +596,135 @@ public partial class App : System.Windows.Application
         }
     }
 
+    private void StartSingleInstanceActivationListener()
+    {
+        try
+        {
+            _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+            var listenerThread = new Thread(() =>
+            {
+                while (!_isShuttingDown)
+                {
+                    try
+                    {
+                        if (_activateEvent.WaitOne(1000) && !_isShuttingDown)
+                        {
+                            Dispatcher.InvokeAsync(async () =>
+                            {
+                                EnsureRuntimeServicesHealthyForOsu();
+                                await OpenSmartAsync();
+                            });
+                        }
+                    }
+                    catch
+                    {
+                        break;
+                    }
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "OsuBeatOverlay_ActivateListener",
+            };
+            listenerThread.Start();
+        }
+        catch
+        {
+            // Non-fatal if OS rejects event handle
+        }
+    }
+
+    private void EnsureRuntimeServicesHealthyForOsu()
+    {
+        var s = _settings.Current;
+
+        if (!string.IsNullOrEmpty(_hotkeyManager.LastError))
+            _hotkeyManager.TryRegister(s.Hotkey);
+        if (!string.IsNullOrEmpty(_hotkeyManager.HudLastError))
+            _hotkeyManager.TryRegisterHudToggle(s.LiveHudToggleHotkey);
+
+        if (s.LiveHudEnabled && s.AutoManageTosu && !_tosuManager.IsAnyTosuRunning())
+        {
+            _tosuManager.ApplySettings(
+                s.LiveHudEnabled,
+                s.AutoManageTosu,
+                s.TosuExecutablePath,
+                s.TelemetryEndpoint,
+                s.TosuIngameOverlayEnabled,
+                s);
+            _telemetry.ForceReconnect();
+        }
+    }
+
+    private void ScheduleTosuAutoRecoveryIfNeeded()
+    {
+        if (_isShuttingDown) return;
+        var s = _settings.Current;
+        if (!s.LiveHudEnabled || !s.AutoManageTosu || !_osuTracker.CurrentState.IsRunning)
+            return;
+
+        if (_tosuManager.IsAnyTosuRunning())
+            return;
+
+        // Rate-limit automatic recovery attempts to at most once every 15 seconds
+        if ((DateTimeOffset.UtcNow - _lastTosuAutoRetryUtc).TotalSeconds < 15)
+            return;
+
+        _lastTosuAutoRetryUtc = DateTimeOffset.UtcNow;
+        _ = Task.Delay(3000).ContinueWith(_ =>
+        {
+            if (_isShuttingDown) return;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_isShuttingDown) return;
+                var latest = _settings.Current;
+                if (latest.LiveHudEnabled && latest.AutoManageTosu &&
+                    _osuTracker.CurrentState.IsRunning && !_tosuManager.IsAnyTosuRunning())
+                {
+                    _tosuManager.ApplySettings(
+                        latest.LiveHudEnabled,
+                        latest.AutoManageTosu,
+                        latest.TosuExecutablePath,
+                        latest.TelemetryEndpoint,
+                        latest.TosuIngameOverlayEnabled,
+                        latest);
+                    _telemetry.ForceReconnect();
+                }
+            });
+        }, TaskScheduler.Default);
+    }
+
+    private void OnDispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+    {
+        LogDiagnosticError("DispatcherUnhandledException", e.Exception);
+        // Prevent transient WPF/Win32 timing errors from killing the tray overlay
+        e.Handled = true;
+    }
+
+    private static void LogDiagnosticError(string category, Exception ex)
+    {
+        try
+        {
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "OsuBeatOverlay");
+            Directory.CreateDirectory(dir);
+            var logPath = Path.Combine(dir, "error.log");
+            var entry = $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}] {category}: {ex}{Environment.NewLine}{Environment.NewLine}";
+            File.AppendAllText(logPath, entry);
+        }
+        catch
+        {
+            // Ignore logging failures
+        }
+    }
+
     private void ShutdownApp()
     {
+        _isShuttingDown = true;
+        try { _activateEvent?.Set(); } catch { }
+        _activateEvent?.Dispose();
+
         _overlayWindow.AllowFinalClose();
         _overlayWindow.Close();
         _floatingHandle.Close();

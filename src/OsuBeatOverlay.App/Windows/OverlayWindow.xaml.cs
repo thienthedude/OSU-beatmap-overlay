@@ -19,6 +19,7 @@ public partial class OverlayWindow : Window
     private bool _standaloneMode;
     private bool _allowClose;
     private bool _isDialogOpen;
+    private bool _isShowing;
     private bool _osuMinimizedOnFullscreenSwitch;
     private DateTimeOffset _openedAtUtc = DateTimeOffset.MinValue;
     private readonly List<string> _queuedOutboundMessages = [];
@@ -249,7 +250,18 @@ public partial class OverlayWindow : Window
         Topmost = true;
 
         if (!IsVisible)
-            Show();
+        {
+            if (_isShowing) return;
+            _isShowing = true;
+            try
+            {
+                Show();
+            }
+            finally
+            {
+                _isShowing = false;
+            }
+        }
 
         var hwnd = Handle;
         Win32Interop.ApplyExtendedStyle(hwnd, Win32Interop.WS_EX_TOOLWINDOW);
@@ -330,7 +342,18 @@ public partial class OverlayWindow : Window
         Top = workArea.Top + (workArea.Height - targetH) / 2;
 
         if (!IsVisible)
-            Show();
+        {
+            if (_isShowing) return;
+            _isShowing = true;
+            try
+            {
+                Show();
+            }
+            finally
+            {
+                _isShowing = false;
+            }
+        }
 
         var hwnd = Handle;
         Win32Interop.ApplyExtendedStyle(hwnd, 0, Win32Interop.WS_EX_TOOLWINDOW);

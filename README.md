@@ -7,9 +7,9 @@ Tải bản phát hành mới nhất tại **[GitHub Releases (Latest)](https://
 
 | Gói tải về | Khuyến nghị cho | Yêu cầu |
 |---|---|---|
-| **`OsuBeatOverlay-v1.2.1-win-x64-Portable-AllInOne.zip`** *(Khuyên dùng)* | Giải nén là chạy ngay đầy đủ mọi tính năng (đã kèm sẵn `tosu v4.27.0` chạy ngầm cho Live PP HUD) | Không cần cài `.NET 8` (chỉ cần Windows 10/11 có sẵn WebView2) |
-| **`OsuBeatOverlay-v1.2.1-win-x64-Portable-NoTosu.zip`** | Người đã cài sẵn `tosu`/`gosumemory` hoặc chỉ cần tải map + xem Profile | Không cần cài `.NET 8` |
-| **`OsuBeatOverlay-v1.2.1-win-x64-Lightweight.zip`** (~0.6 MB) | Người đã cài sẵn `.NET 8 Desktop Runtime` muốn tải bản siêu nhẹ | Cần `.NET 8 Desktop Runtime` |
+| **`OsuBeatOverlay-v1.2.2-win-x64-Portable-AllInOne.zip`** *(Khuyên dùng)* | Giải nén là chạy ngay đầy đủ mọi tính năng (đã kèm sẵn `tosu v4.27.0` chạy ngầm cho Live PP HUD) | Không cần cài `.NET 8` (chỉ cần Windows 10/11 có sẵn WebView2) |
+| **`OsuBeatOverlay-v1.2.2-win-x64-Portable-NoTosu.zip`** | Người đã cài sẵn `tosu`/`gosumemory` hoặc chỉ cần tải map + xem Profile | Không cần cài `.NET 8` |
+| **`OsuBeatOverlay-v1.2.2-win-x64-Lightweight.zip`** (~0.6 MB) | Người đã cài sẵn `.NET 8 Desktop Runtime` muốn tải bản siêu nhẹ | Cần `.NET 8 Desktop Runtime` |
 
 > **Cách chạy nhanh:** Giải nén `.zip` → mở `OsuBeatOverlay.exe` → mở `osu!` ở chế độ **Borderless** hoặc **Windowed** → nhấn `Alt + D` để mở overlay.
 
@@ -62,7 +62,7 @@ Tải bản phát hành mới nhất tại **[GitHub Releases (Latest)](https://
 
 - Đóng gói đầy đủ các gói `.zip` phát hành cho cộng đồng + `SHA256SUMS.txt`:
 ```powershell
-.\scripts\package-release.ps1 -Version 1.2.1
+.\scripts\package-release.ps1 -Version 1.2.2
 ```
 
 ### 3. Chạy kiểm thử tự động

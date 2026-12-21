@@ -14,6 +14,9 @@ public sealed class OsuWindowTracker : IDisposable
     private IntPtr _osuHwnd = IntPtr.Zero;
     private Win32Interop.RECT _lastValidBounds;
     private OsuWindowState _currentState = OsuWindowState.NotRunning;
+    private int _refreshQueued;
+    private bool _isRefreshing;
+    private bool _disposed;
 
     public event Action<OsuWindowState>? StateChanged;
     public event Action<IntPtr>? ForegroundWindowChanged;
@@ -87,20 +90,62 @@ public sealed class OsuWindowTracker : IDisposable
         uint dwEventThread,
         uint dwmsEventTime)
     {
+        if (_disposed)
+            return;
+
         if (eventType == Win32Interop.EVENT_SYSTEM_FOREGROUND)
         {
-            ForegroundWindowChanged?.Invoke(hwnd);
-            RefreshState();
+            // Never run state/UI callbacks synchronously inside WinEvent hook — doing so can re-enter
+            // WPF Window.Show() mid-CreateSourceWindow and throw "root Visual of a VisualTarget cannot have a parent".
+            var fgHwnd = hwnd;
+            _dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                if (!_disposed)
+                    ForegroundWindowChanged?.Invoke(fgHwnd);
+            });
+            QueueAsyncRefresh();
             return;
         }
 
         if (_osuHwnd != IntPtr.Zero && hwnd == _osuHwnd && idObject == 0)
         {
-            RefreshState();
+            QueueAsyncRefresh();
+        }
+    }
+
+    private void QueueAsyncRefresh()
+    {
+        if (_disposed)
+            return;
+
+        if (Interlocked.Exchange(ref _refreshQueued, 1) == 0)
+        {
+            _dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                Volatile.Write(ref _refreshQueued, 0);
+                if (!_disposed)
+                    RefreshState();
+            });
         }
     }
 
     private void RefreshState()
+    {
+        if (_disposed || _isRefreshing)
+            return;
+
+        _isRefreshing = true;
+        try
+        {
+            RefreshStateCore();
+        }
+        finally
+        {
+            _isRefreshing = false;
+        }
+    }
+
+    private void RefreshStateCore()
     {
         if (_osuHwnd == IntPtr.Zero || !Win32Interop.IsWindow(_osuHwnd))
         {
@@ -206,6 +251,7 @@ public sealed class OsuWindowTracker : IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         _pollTimer.Stop();
         foreach (var hook in _hooks)
         {
