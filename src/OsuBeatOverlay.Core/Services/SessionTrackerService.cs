@@ -26,6 +26,11 @@ public sealed class SessionTrackerService
     private int _lastPlayMs;
     private int _maxPlayMsSeen;
     private LiveGameplayTelemetry? _lastPlaySnapshot;
+    private long _activeBeatmapsetId;
+    private long _activeBeatmapId;
+    private string _activeTitle = string.Empty;
+    private string _activeArtist = string.Empty;
+    private string _activeVersion = string.Empty;
     private bool _recordedResultForCurrentPlay;
     private DateTimeOffset _lastPersistUtc = DateTimeOffset.MinValue;
 
@@ -95,6 +100,7 @@ public sealed class SessionTrackerService
 
             _inGameplay = false;
             _lastPlaySnapshot = null;
+            ClearActiveBeatmapMetaLocked();
             _recordedResultForCurrentPlay = false;
 
             SaveLocked(force: true);
@@ -127,7 +133,7 @@ public sealed class SessionTrackerService
             SummaryChanged?.Invoke(notify);
     }
 
-    public void OnTelemetry(LiveGameplayTelemetry t)
+    public void OnTelemetry(LiveGameplayTelemetry t, string? fallbackWindowTitle = null)
     {
         if (!t.Connected)
             return;
@@ -153,6 +159,8 @@ public sealed class SessionTrackerService
                     _lastPlayMs = t.MapCurrentMs;
                     _maxPlayMsSeen = t.MapCurrentMs;
                     _lastPlaySnapshot = t;
+                    ClearActiveBeatmapMetaLocked();
+                    CaptureActiveBeatmapMetaLocked(t, fallbackWindowTitle);
                     _recordedResultForCurrentPlay = false;
                 }
                 else
@@ -163,7 +171,7 @@ public sealed class SessionTrackerService
                     {
                         if (_lastPlaySnapshot is not null)
                         {
-                            RecordPlayLocked(_lastPlaySnapshot, passed: false, elapsed);
+                            RecordPlayLocked(_lastPlaySnapshot, passed: false, elapsed, fallbackWindowTitle);
                             changed = true;
                         }
                         _playStartedAt = DateTimeOffset.UtcNow;
@@ -174,6 +182,7 @@ public sealed class SessionTrackerService
                     if (t.MapCurrentMs > _maxPlayMsSeen)
                         _maxPlayMsSeen = t.MapCurrentMs;
                     _lastPlaySnapshot = t;
+                    CaptureActiveBeatmapMetaLocked(t, fallbackWindowTitle);
                 }
             }
             else if (t.GameState == 7) // Results Screen
@@ -183,10 +192,12 @@ public sealed class SessionTrackerService
                     var elapsed = Math.Max(5, (int)(DateTimeOffset.UtcNow - _playStartedAt).TotalSeconds);
                     var hasFinalStats = t.Score > 0 || t.CurrentPp > 0 || t.Count300 > 0 || t.CountGeki > 0;
                     var source = hasFinalStats ? t : (_lastPlaySnapshot ?? t);
-                    RecordPlayLocked(source, passed: !source.IsFailed, elapsed);
+                    CaptureActiveBeatmapMetaLocked(source, fallbackWindowTitle);
+                    RecordPlayLocked(source, passed: !source.IsFailed, elapsed, fallbackWindowTitle);
                     _inGameplay = false;
                     _recordedResultForCurrentPlay = true;
                     _lastPlaySnapshot = null;
+                    ClearActiveBeatmapMetaLocked();
                     changed = true;
                 }
             }
@@ -198,11 +209,12 @@ public sealed class SessionTrackerService
                     var elapsed = (int)(DateTimeOffset.UtcNow - _playStartedAt).TotalSeconds;
                     if (elapsed >= 6 && _lastPlaySnapshot is not null && HasAnyHit(_lastPlaySnapshot))
                     {
-                        RecordPlayLocked(_lastPlaySnapshot, passed: false, elapsed);
+                        RecordPlayLocked(_lastPlaySnapshot, passed: false, elapsed, fallbackWindowTitle);
                         changed = true;
                     }
                     _inGameplay = false;
                     _lastPlaySnapshot = null;
+                    ClearActiveBeatmapMetaLocked();
                 }
                 _recordedResultForCurrentPlay = false;
             }
@@ -280,15 +292,53 @@ public sealed class SessionTrackerService
         return changed;
     }
 
-    private void RecordPlayLocked(LiveGameplayTelemetry snap, bool passed, int durationSeconds)
+    private void CaptureActiveBeatmapMetaLocked(LiveGameplayTelemetry snap, string? fallbackWindowTitle)
     {
+        if (snap.BeatmapsetId > 0) _activeBeatmapsetId = snap.BeatmapsetId;
+        if (snap.BeatmapId > 0) _activeBeatmapId = snap.BeatmapId;
+        if (!string.IsNullOrWhiteSpace(snap.BeatmapTitle)) _activeTitle = snap.BeatmapTitle.Trim();
+        if (!string.IsNullOrWhiteSpace(snap.BeatmapArtist)) _activeArtist = snap.BeatmapArtist.Trim();
+        if (!string.IsNullOrWhiteSpace(snap.BeatmapVersion)) _activeVersion = snap.BeatmapVersion.Trim();
+
+        if (string.IsNullOrWhiteSpace(_activeTitle) && !string.IsNullOrWhiteSpace(fallbackWindowTitle))
+        {
+            var parsed = LocalRecentPlaysService.ParseSessionTitle(fallbackWindowTitle);
+            if (!string.IsNullOrWhiteSpace(parsed.Title)) _activeTitle = parsed.Title;
+            if (string.IsNullOrWhiteSpace(_activeArtist) && !string.IsNullOrWhiteSpace(parsed.Artist)) _activeArtist = parsed.Artist;
+            if (string.IsNullOrWhiteSpace(_activeVersion) && !string.IsNullOrWhiteSpace(parsed.Version)) _activeVersion = parsed.Version;
+        }
+    }
+
+    private void ClearActiveBeatmapMetaLocked()
+    {
+        _activeBeatmapsetId = 0;
+        _activeBeatmapId = 0;
+        _activeTitle = string.Empty;
+        _activeArtist = string.Empty;
+        _activeVersion = string.Empty;
+    }
+
+    private void RecordPlayLocked(LiveGameplayTelemetry snap, bool passed, int durationSeconds, string? fallbackWindowTitle = null)
+    {
+        var title = !string.IsNullOrWhiteSpace(snap.BeatmapTitle) ? snap.BeatmapTitle.Trim() : _activeTitle;
+        var artist = !string.IsNullOrWhiteSpace(snap.BeatmapArtist) ? snap.BeatmapArtist.Trim() : _activeArtist;
+        var version = !string.IsNullOrWhiteSpace(snap.BeatmapVersion) ? snap.BeatmapVersion.Trim() : _activeVersion;
+
+        if (string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(fallbackWindowTitle))
+        {
+            var parsed = LocalRecentPlaysService.ParseSessionTitle(fallbackWindowTitle);
+            title = parsed.Title;
+            if (string.IsNullOrWhiteSpace(artist)) artist = parsed.Artist;
+            if (string.IsNullOrWhiteSpace(version)) version = parsed.Version;
+        }
+
         var play = new SessionRecordedPlay
         {
-            BeatmapsetId = snap.BeatmapsetId,
-            BeatmapId = snap.BeatmapId,
-            Title = string.IsNullOrWhiteSpace(snap.BeatmapTitle) ? "Unknown Beatmap" : snap.BeatmapTitle,
-            Artist = snap.BeatmapArtist,
-            Version = snap.BeatmapVersion,
+            BeatmapsetId = snap.BeatmapsetId > 0 ? snap.BeatmapsetId : _activeBeatmapsetId,
+            BeatmapId = snap.BeatmapId > 0 ? snap.BeatmapId : _activeBeatmapId,
+            Title = string.IsNullOrWhiteSpace(title) ? "Unknown Beatmap" : title,
+            Artist = artist,
+            Version = version,
             ModeInt = snap.ModeInt,
             Stars = snap.TotalStars > 0 ? snap.TotalStars : snap.LiveStars,
             KeyCount = snap.KeyCount,

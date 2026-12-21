@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -103,8 +104,9 @@ public sealed class LiveTelemetryService : IDisposable
         while (!ct.IsCancellationRequested)
         {
             var connectedAny = false;
-            foreach (var (source, uri, preciseUri) in endpoints)
+            for (var i = 0; i < endpoints.Length; i++)
             {
+                var (source, uri, preciseUri) = endpoints[i];
                 if (ct.IsCancellationRequested)
                     break;
 
@@ -114,13 +116,16 @@ public sealed class LiveTelemetryService : IDisposable
                     connectedAny = true;
                     break;
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     return;
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Try next endpoint (tosu v2 -> gosumemory /ws)
+                    // CRITICAL: If tosu is still booting (ConnectionRefused / connect timeout), DO NOT fall back
+                    // to legacy /ws on the same tick — wait and retry /websocket/v2 first so we never get stuck on v1!
+                    if (i == 0 && !ShouldFallbackToLegacyEndpoint(ex))
+                        break;
                 }
             }
 
@@ -358,6 +363,28 @@ public sealed class LiveTelemetryService : IDisposable
         {
             ConnectionStateChanged?.Invoke(false, string.Empty);
         }
+    }
+
+    public static bool ShouldFallbackToLegacyEndpoint(Exception ex)
+    {
+        for (var cur = ex; cur is not null; cur = cur.InnerException)
+        {
+            if (cur is OperationCanceledException or TimeoutException)
+                return false;
+
+            if (cur is SocketException se &&
+                se.SocketErrorCode is SocketError.ConnectionRefused
+                    or SocketError.TimedOut
+                    or SocketError.HostNotFound
+                    or SocketError.NetworkUnreachable
+                    or SocketError.ConnectionReset)
+            {
+                return false;
+            }
+        }
+
+        // Only fall back to legacy gosumemory /ws when the server actually responded and rejected /websocket/v2 (e.g. HTTP 404)
+        return true;
     }
 
     public static string ToWebSocketBase(string endpoint)
@@ -843,6 +870,12 @@ public sealed class LiveTelemetryService : IDisposable
         double liveStars = 0, totalStars = 0;
         int keyCount = 0;
         var activeMods = string.Empty;
+        long beatmapsetId = 0, beatmapId = 0;
+        string beatmapChecksum = string.Empty, beatmapTitle = string.Empty, beatmapArtist = string.Empty,
+            beatmapVersion = string.Empty, beatmapMapper = string.Empty;
+        int mapCurrentMs = 0, mapLengthMs = 0;
+        double mapProgressRatio = 0;
+        double[] strainPoints = [];
 
         if (root.TryGetProperty("menu", out var menuEl) && menuEl.ValueKind == JsonValueKind.Object)
         {
@@ -855,6 +888,10 @@ public sealed class LiveTelemetryService : IDisposable
                 pp99 = GetDouble(mppEl, "99");
                 pp98 = GetDouble(mppEl, "98");
                 pp95 = GetDouble(mppEl, "95");
+                if (mppEl.TryGetProperty("strains", out var strainsEl) && strainsEl.ValueKind == JsonValueKind.Array)
+                {
+                    strainPoints = NormalizeFlatStrains(strainsEl);
+                }
             }
             if (menuEl.TryGetProperty("mods", out var mmEl) && mmEl.ValueKind == JsonValueKind.Object)
             {
@@ -862,13 +899,41 @@ public sealed class LiveTelemetryService : IDisposable
                 if (string.Equals(activeMods, "NM", StringComparison.OrdinalIgnoreCase))
                     activeMods = string.Empty;
             }
-            if (menuEl.TryGetProperty("bm", out var bmEl) && bmEl.ValueKind == JsonValueKind.Object &&
-                bmEl.TryGetProperty("stats", out var bmStEl) && bmStEl.ValueKind == JsonValueKind.Object)
+            if (menuEl.TryGetProperty("bm", out var bmEl) && bmEl.ValueKind == JsonValueKind.Object)
             {
-                liveStars = GetDouble(bmStEl, "SR");
-                totalStars = GetDouble(bmStEl, "fullSR", "SR");
-                if (modeInt == 3)
-                    keyCount = (int)Math.Round(GetDouble(bmStEl, "CS"));
+                beatmapId = GetLong(bmEl, "id");
+                beatmapsetId = GetLong(bmEl, "set");
+                beatmapChecksum = GetString(bmEl, "md5");
+
+                if (bmEl.TryGetProperty("metadata", out var metaEl) && metaEl.ValueKind == JsonValueKind.Object)
+                {
+                    beatmapTitle = GetString(metaEl, "title", "titleOriginal");
+                    beatmapArtist = GetString(metaEl, "artist", "artistOriginal");
+                    beatmapVersion = GetString(metaEl, "difficulty");
+                    beatmapMapper = GetString(metaEl, "mapper");
+                }
+
+                if (bmEl.TryGetProperty("time", out var timeEl) && timeEl.ValueKind == JsonValueKind.Object)
+                {
+                    mapCurrentMs = GetInt(timeEl, "current");
+                    var firstObj = GetInt(timeEl, "firstObj");
+                    var fullLen = GetInt(timeEl, "full");
+                    var mp3Len = GetInt(timeEl, "mp3");
+                    mapLengthMs = fullLen > firstObj ? fullLen : mp3Len;
+                    if (mapLengthMs > 0)
+                    {
+                        var span = Math.Max(1, mapLengthMs - Math.Max(0, firstObj));
+                        mapProgressRatio = Math.Clamp((double)(mapCurrentMs - Math.Max(0, firstObj)) / span, 0.0, 1.0);
+                    }
+                }
+
+                if (bmEl.TryGetProperty("stats", out var bmStEl) && bmStEl.ValueKind == JsonValueKind.Object)
+                {
+                    liveStars = GetDouble(bmStEl, "SR");
+                    totalStars = GetDouble(bmStEl, "fullSR", "SR");
+                    if (modeInt == 3)
+                        keyCount = (int)Math.Round(GetDouble(bmStEl, "CS"));
+                }
             }
         }
 
@@ -886,6 +951,10 @@ public sealed class LiveTelemetryService : IDisposable
             maxCombo = GetInt(comboEl, "max");
         }
 
+        var score = GetLong(gpEl, "score");
+        var profileName = GetString(gpEl, "name");
+        var grade = string.Empty;
+
         int geki = 0, c300 = 0, katu = 0, c100 = 0, c50 = 0, miss = 0, sb = 0;
         double ur = 0;
         double[] hitErrors = [];
@@ -901,6 +970,10 @@ public sealed class LiveTelemetryService : IDisposable
             sb = GetInt(hitsEl, "sliderBreaks");
             ur = GetDouble(hitsEl, "unstableRate");
             (hitErrors, meanHitErrorMs) = ParseHitErrors(hitsEl);
+            if (hitsEl.TryGetProperty("grade", out var gradeEl) && gradeEl.ValueKind == JsonValueKind.Object)
+            {
+                grade = GetString(gradeEl, "current");
+            }
         }
 
         return new LiveGameplayTelemetry
@@ -910,8 +983,22 @@ public sealed class LiveTelemetryService : IDisposable
             GameState = stateNum,
             ModeInt = modeInt,
             OsuFullscreen = false,
+            BeatmapsetId = beatmapsetId,
+            BeatmapId = beatmapId,
+            BeatmapChecksum = beatmapChecksum,
+            BeatmapTitle = beatmapTitle,
+            BeatmapArtist = beatmapArtist,
+            BeatmapVersion = beatmapVersion,
+            BeatmapMapper = beatmapMapper,
+            MapCurrentMs = mapCurrentMs,
+            MapLengthMs = mapLengthMs,
+            MapProgressRatio = Math.Round(mapProgressRatio, 4),
+            StrainPoints = strainPoints,
             HitErrors = hitErrors,
             MeanHitErrorMs = Math.Round(meanHitErrorMs, 1),
+            Score = score,
+            Grade = grade,
+            ProfileName = profileName,
             LiveStars = Math.Round(liveStars > 0 ? liveStars : totalStars, 2),
             TotalStars = Math.Round(totalStars > 0 ? totalStars : liveStars, 2),
             ActiveMods = activeMods,
@@ -934,6 +1021,51 @@ public sealed class LiveTelemetryService : IDisposable
             CountMiss = miss,
             SliderBreaks = sb,
         };
+    }
+
+    private static double[] NormalizeFlatStrains(JsonElement arrEl)
+    {
+        var rawLen = arrEl.GetArrayLength();
+        if (rawLen < 4)
+            return [];
+
+        var vals = new double[rawLen];
+        var anyPos = false;
+        var idx = 0;
+        foreach (var item in arrEl.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Number && item.TryGetDouble(out var v) && v > 0)
+            {
+                vals[idx] = v;
+                anyPos = true;
+            }
+            idx++;
+        }
+
+        if (!anyPos)
+            return [];
+
+        const int targetBuckets = 48;
+        var buckets = new double[targetBuckets];
+        double maxVal = 0.0001;
+        for (var b = 0; b < targetBuckets; b++)
+        {
+            var start = (int)Math.Floor((double)b * rawLen / targetBuckets);
+            var end = Math.Clamp((int)Math.Ceiling((double)(b + 1) * rawLen / targetBuckets), start + 1, rawLen);
+            double sum = 0, peak = 0;
+            for (var i = start; i < end; i++)
+            {
+                sum += vals[i];
+                if (vals[i] > peak) peak = vals[i];
+            }
+            var v = (sum / (end - start)) * 0.45 + peak * 0.55;
+            buckets[b] = v;
+            if (v > maxVal) maxVal = v;
+        }
+        for (var b = 0; b < targetBuckets; b++)
+            buckets[b] = Math.Round(Math.Clamp(buckets[b] / maxVal, 0.0, 1.0), 3);
+
+        return buckets;
     }
 
     private static double[] ParseStrainPointsCached(JsonElement root, string checksum, double totalStars)

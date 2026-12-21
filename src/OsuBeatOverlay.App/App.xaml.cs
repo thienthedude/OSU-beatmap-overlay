@@ -248,7 +248,7 @@ public partial class App : System.Windows.Application
 
         _telemetry.TelemetryUpdated += data =>
         {
-            _sessionTracker.OnTelemetry(data);
+            _sessionTracker.OnTelemetry(data, _osuTracker.CurrentState.CurrentPlayingTitle);
             _multiplayerWatcher.OnTelemetry(
                 data,
                 _settings.Current.MultiplayerMode,

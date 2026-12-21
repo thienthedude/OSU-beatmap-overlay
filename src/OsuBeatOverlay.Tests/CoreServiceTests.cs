@@ -1208,6 +1208,112 @@ public sealed class CoreServiceTests
         }
     }
 
+    [Fact]
+    public void LiveTelemetryService_DoesNotFallbackOnBootConnectionRefusedAndParsesGosumemoryMetadata()
+    {
+        // Boot-time ConnectionRefused or connect timeout must NOT fall back to legacy /ws
+        var connRefused = new System.Net.WebSockets.WebSocketException(
+            "Unable to connect",
+            new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused));
+        Assert.False(LiveTelemetryService.ShouldFallbackToLegacyEndpoint(connRefused));
+        Assert.False(LiveTelemetryService.ShouldFallbackToLegacyEndpoint(new TaskCanceledException()));
+
+        // Genuine legacy gosumemory rejecting /websocket/v2 with HTTP status SHOULD fall back to /ws
+        var httpRejected = new System.Net.WebSockets.WebSocketException("The server returned status code '404' when status code '101' was expected.");
+        Assert.True(LiveTelemetryService.ShouldFallbackToLegacyEndpoint(httpRejected));
+
+        // Even when using legacy gosumemory schema, metadata & strains must parse cleanly (never Unknown Beatmap)
+        const string gosuFullJson = """
+        {
+          "menu": {
+            "state": 2,
+            "gameMode": 3,
+            "mods": { "str": "DT" },
+            "bm": {
+              "id": 3479987,
+              "set": 1703216,
+              "md5": "e9a5535c82e0a83887b4bb0c4569befe",
+              "time": { "firstObj": 2000, "current": 75000, "full": 148000, "mp3": 154000 },
+              "metadata": { "artist": "Plum", "title": "Terrasphere", "mapper": "TakJun", "difficulty": "Galaxy" },
+              "stats": { "SR": 4.48, "fullSR": 4.48, "CS": 7.0 }
+            },
+            "pp": { "100": 320, "99": 290, "98": 265, "95": 210, "strains": [10, 20, 45, 30, 60, 80, 50, 25] }
+          },
+          "gameplay": {
+            "gameMode": 3,
+            "name": "thienthedude",
+            "score": 812000,
+            "accuracy": 95.4,
+            "combo": { "current": 220, "max": 350 },
+            "hits": { "geki": 300, "300": 200, "katu": 30, "100": 5, "50": 1, "0": 2, "grade": { "current": "S" } },
+            "pp": { "current": 195.2, "fc": 240.0 }
+          }
+        }
+        """;
+
+        var parsed = LiveTelemetryService.ParseTelemetryJson(gosuFullJson, "gosumemory");
+        Assert.NotNull(parsed);
+        Assert.Equal(3479987, parsed!.BeatmapId);
+        Assert.Equal(1703216, parsed.BeatmapsetId);
+        Assert.Equal("Terrasphere", parsed.BeatmapTitle);
+        Assert.Equal("Plum", parsed.BeatmapArtist);
+        Assert.Equal("Galaxy", parsed.BeatmapVersion);
+        Assert.Equal("S", parsed.Grade);
+        Assert.Equal(812000, parsed.Score);
+        Assert.Equal(48, parsed.StrainPoints.Length);
+    }
+
+    [Fact]
+    public void SessionTrackerService_FallsBackToWindowTitleAndPreservesBeatmapTitleAcrossTransitions()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"OsuSessionFallback_{Guid.NewGuid():N}.json");
+        try
+        {
+            var tracker = new SessionTrackerService(tempFile, initialDailyPpGoal: 25);
+
+            // Frame 1: Playing with empty telemetry title, but osu! window title has full map name
+            tracker.OnTelemetry(new LiveGameplayTelemetry
+            {
+                Connected = true,
+                GameState = 2,
+                ModeInt = 3,
+                TotalStars = 4.48,
+                KeyCount = 7,
+                CurrentPp = 150.0,
+                Accuracy = 96.5,
+                CountGeki = 200,
+                Count300 = 100,
+            }, fallbackWindowTitle: "Plum - Terrasphere [Galaxy]");
+
+            // Frame 2: Results screen arrives with blank title
+            tracker.OnTelemetry(new LiveGameplayTelemetry
+            {
+                Connected = true,
+                GameState = 7,
+                ModeInt = 3,
+                TotalStars = 4.48,
+                KeyCount = 7,
+                CurrentPp = 192.0,
+                Accuracy = 96.83,
+                Grade = "S",
+                CountGeki = 500,
+                Count300 = 300,
+                CountMiss = 12,
+                Score = 910000,
+            });
+
+            var snap = tracker.GetSnapshot();
+            Assert.NotNull(snap.BestPlay);
+            Assert.Equal("Terrasphere", snap.BestPlay!.Title);
+            Assert.Equal("Plum", snap.BestPlay.Artist);
+            Assert.Equal("Galaxy", snap.BestPlay.Version);
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
+
     private sealed class FakeLauncher : IOsuImportLauncher
     {
         public List<string> Launched { get; } = [];
