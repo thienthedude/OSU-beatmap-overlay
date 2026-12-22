@@ -39,7 +39,10 @@ public sealed class SessionTrackerService
 
     public event Action<SessionSummary>? SummaryChanged;
 
-    public SessionTrackerService(string? customPersistPath = null, double initialDailyPpGoal = 25.0)
+    public SessionTrackerService(
+        string? customPersistPath = null,
+        double initialDailyPpGoal = 25.0,
+        string? appDataFolderName = null)
     {
         if (!string.IsNullOrWhiteSpace(customPersistPath))
         {
@@ -48,7 +51,8 @@ public sealed class SessionTrackerService
         else
         {
             var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            var dir = Path.Combine(appData, "OsuBeatOverlay");
+            var folder = string.IsNullOrWhiteSpace(appDataFolderName) ? "OsuBeatOverlay" : appDataFolderName;
+            var dir = Path.Combine(appData, folder);
             Directory.CreateDirectory(dir);
             _persistPath = Path.Combine(dir, "session-today.json");
         }

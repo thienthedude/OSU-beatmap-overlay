@@ -14,6 +14,8 @@ import type {
   RecommendationResult,
   SessionPlayItem,
   SessionSummary,
+  TosuReleaseInfo,
+  TosuUpdateInstallResult,
 } from '../types/api';
 
 declare global {
@@ -122,6 +124,7 @@ class HostBridgeClient {
           maxConcurrentDownloads: 3,
           clipboardMode: 'Toast',
           osuDirectory: '',
+          lazerExecutablePath: '',
           startWithWindows: false,
           audioVolume: 0.45,
           showNsfwByDefault: false,
@@ -294,6 +297,26 @@ class HostBridgeClient {
 
   public openSongsFolder() {
     return this.call<boolean>('library.openSongsFolder');
+  }
+
+  public browseLazerExecutable() {
+    return this.call<{
+      selected: string | null;
+      settings?: AppSettings;
+      status?: HostStatus;
+    }>('library.browseLazerExecutable');
+  }
+
+  public checkTosuUpdate() {
+    return this.call<TosuReleaseInfo>('tosu.checkUpdate');
+  }
+
+  public installTosuUpdate() {
+    return this.call<{
+      result: TosuUpdateInstallResult;
+      settings?: AppSettings;
+      status?: HostStatus;
+    }>('tosu.installUpdate');
   }
 
   public browseTosuExecutable() {

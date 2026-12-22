@@ -10,6 +10,7 @@ export interface AppSettings {
   maxConcurrentDownloads: number;
   clipboardMode: 'Toast' | 'AutoDownload' | 'Off';
   osuDirectory: string;
+  lazerExecutablePath?: string;
   startWithWindows: boolean;
   audioVolume: number;
   showNsfwByDefault: boolean;
@@ -37,6 +38,9 @@ export interface AppSettings {
 }
 
 export interface HostStatus {
+  edition?: 'stable' | 'lazer';
+  resolvedLazerExecutablePath?: string;
+  tosuVersion?: string;
   osuRunning: boolean;
   osuPlayingMap: boolean;
   currentPlayingTitle?: string | null;
@@ -466,6 +470,24 @@ export interface BeatmapCountryRankingResult {
   top50CutoffScore?: number | null;
   hasTosuCountryData: boolean;
   error?: string | null;
+}
+
+export interface TosuReleaseInfo {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  downloadUrl: string;
+  assetName: string;
+  releasePageUrl: string;
+  publishedAt: string;
+  error?: string | null;
+}
+
+export interface TosuUpdateInstallResult {
+  success: boolean;
+  installedVersion: string;
+  installedExePath: string;
+  message: string;
 }
 
 export interface InitState {

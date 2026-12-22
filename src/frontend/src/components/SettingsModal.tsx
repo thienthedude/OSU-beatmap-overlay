@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  CloudDownload,
   Download,
   ExternalLink,
   FolderOpen,
   Keyboard,
+  Loader2,
   Lock,
   Monitor,
   Move,
@@ -18,7 +20,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { AppSettings, HostStatus } from '../types/api';
+import type { AppSettings, HostStatus, TosuReleaseInfo } from '../types/api';
 import { TRANSLATIONS } from '../i18n/translations';
 import { hostBridge } from '../services/hostBridge';
 
@@ -88,6 +90,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [recordingHudHotkey, setRecordingHudHotkey] = useState(false);
   const [heldMods, setHeldMods] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [checkingTosuUpdate, setCheckingTosuUpdate] = useState(false);
+  const [installingTosuUpdate, setInstallingTosuUpdate] = useState(false);
+  const [tosuRelease, setTosuRelease] = useState<TosuReleaseInfo | null>(null);
+  const [tosuUpdateMsg, setTosuUpdateMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -218,6 +224,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const res = await hostBridge.restartTosu();
     if (res?.status) {
       onLibraryRefreshed(null, res.status);
+    }
+  };
+
+  const handleBrowseLazerExe = async () => {
+    const res = await hostBridge.browseLazerExecutable();
+    if (res?.selected && res.settings && res.status) {
+      setDraft((p) => ({ ...p, lazerExecutablePath: res.selected! }));
+      onLibraryRefreshed(null, res.status, res.settings);
+    }
+  };
+
+  const handleCheckTosuUpdate = async () => {
+    setCheckingTosuUpdate(true);
+    setTosuUpdateMsg(null);
+    try {
+      const info = await hostBridge.checkTosuUpdate();
+      setTosuRelease(info);
+      if (info?.error) {
+        setTosuUpdateMsg({ ok: false, text: info.error });
+      }
+    } catch (err) {
+      setTosuUpdateMsg({ ok: false, text: err instanceof Error ? err.message : 'Check failed' });
+    } finally {
+      setCheckingTosuUpdate(false);
+    }
+  };
+
+  const handleInstallTosuUpdate = async () => {
+    setInstallingTosuUpdate(true);
+    setTosuUpdateMsg(null);
+    try {
+      const res = await hostBridge.installTosuUpdate();
+      if (res?.result) {
+        setTosuUpdateMsg({ ok: res.result.success, text: res.result.message });
+        if (res.result.success && res.settings && res.status) {
+          setDraft((p) => ({ ...p, tosuExecutablePath: res.settings!.tosuExecutablePath }));
+          onLibraryRefreshed(null, res.status, res.settings);
+          setTosuRelease((prev) =>
+            prev ? { ...prev, currentVersion: res.result.installedVersion, updateAvailable: false } : prev
+          );
+        } else if (res.status) {
+          onLibraryRefreshed(null, res.status);
+        }
+      }
+    } catch (err) {
+      setTosuUpdateMsg({ ok: false, text: err instanceof Error ? err.message : 'Update failed' });
+    } finally {
+      setInstallingTosuUpdate(false);
     }
   };
 
@@ -538,6 +592,74 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             ⚠ {status.tosuError}
                           </div>
                         )}
+
+                        {/* 1-Click GitHub tosu.exe Auto-Updater */}
+                        <div className="pt-2 border-t border-white/8 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="text-[11px] text-white/80 font-semibold">
+                              <span>{t.tosuUpdateTitle}</span>
+                              {status.tosuVersion && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-extrabold text-osu-accent">
+                                  {status.tosuVersion}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={checkingTosuUpdate || installingTosuUpdate}
+                                onClick={handleCheckTosuUpdate}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-osu-surface hover:bg-osu-cardHover text-white font-bold border border-white/12 text-[10.5px] disabled:opacity-50"
+                              >
+                                {checkingTosuUpdate ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <RefreshCw className="w-3 h-3" />
+                                )}
+                                <span>{t.tosuUpdateCheckBtn}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={installingTosuUpdate || checkingTosuUpdate}
+                                onClick={handleInstallTosuUpdate}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-osu-accent hover:bg-osu-accentHover text-osu-bgDeep font-extrabold text-[10.5px] disabled:opacity-50"
+                              >
+                                {installingTosuUpdate ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <CloudDownload className="w-3 h-3" />
+                                )}
+                                <span>{installingTosuUpdate ? t.tosuUpdating : t.tosuUpdateInstallBtn}</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {tosuRelease && !tosuRelease.error && (
+                            <div
+                              className={`text-[10.5px] rounded-lg px-2.5 py-1.5 border ${
+                                tosuRelease.updateAvailable
+                                  ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+                                  : 'bg-emerald-500/12 border-emerald-400/35 text-emerald-200'
+                              }`}
+                            >
+                              {tosuRelease.updateAvailable
+                                ? `${t.tosuUpdateAvailable}: ${tosuRelease.latestVersion} (${tosuRelease.assetName || 'windows zip'})`
+                                : `${t.tosuUpdateUpToDate} (${tosuRelease.latestVersion})`}
+                            </div>
+                          )}
+
+                          {tosuUpdateMsg && (
+                            <div
+                              className={`text-[10.5px] rounded-lg px-2.5 py-1.5 border ${
+                                tosuUpdateMsg.ok
+                                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                                  : 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                              }`}
+                            >
+                              {tosuUpdateMsg.text}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
 
@@ -895,30 +1017,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {activeTab === 'downloads' && (
               <>
-                <div className="rounded-xl bg-osu-bg/65 border border-white/10 p-3.5 space-y-2">
-                  <label className="block font-bold text-white/90">{t.importModeLabel}</label>
-                  <div className="grid grid-cols-1 gap-2">
-                    {(
-                      [
-                        { id: 'InstantSmart', label: t.importInstantSmart },
-                        { id: 'SilentSongs', label: t.importSilentSongs },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setDraft((p) => ({ ...p, importMode: opt.id }))}
-                        className={`text-left p-2.5 rounded-lg border font-semibold transition-all ${
-                          draft.importMode === opt.id
-                            ? 'bg-osu-accentDim border-osu-accent/70 text-white'
-                            : 'bg-osu-surface/60 border-white/10 text-white/70 hover:text-white'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
+                {status.edition === 'lazer' ? (
+                  <div className="rounded-xl bg-osu-accentDim/40 border border-osu-accent/35 p-3.5 text-[11.5px] text-white/85 leading-relaxed">
+                    <div className="font-extrabold text-osu-accent mb-1">osu!lazer IPC Auto-Import</div>
+                    <div>{t.lazerImportNote}</div>
                   </div>
-                </div>
+                ) : (
+                  <div className="rounded-xl bg-osu-bg/65 border border-white/10 p-3.5 space-y-2">
+                    <label className="block font-bold text-white/90">{t.importModeLabel}</label>
+                    <div className="grid grid-cols-1 gap-2">
+                      {(
+                        [
+                          { id: 'InstantSmart', label: t.importInstantSmart },
+                          { id: 'SilentSongs', label: t.importSilentSongs },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setDraft((p) => ({ ...p, importMode: opt.id }))}
+                          className={`text-left p-2.5 rounded-lg border font-semibold transition-all ${
+                            draft.importMode === opt.id
+                              ? 'bg-osu-accentDim border-osu-accent/70 text-white'
+                              : 'bg-osu-surface/60 border-white/10 text-white/70 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <PillToggle
                   checked={draft.defaultNoVideo}
@@ -1035,7 +1164,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 <div className="rounded-xl bg-osu-bg/65 border border-white/10 p-3.5 space-y-2">
-                  <label className="block font-bold text-white/90">{t.osuFolderLabel}</label>
+                  <label className="block font-bold text-white/90">
+                    {status.edition === 'lazer' ? t.lazerDataDirLabel : t.osuFolderLabel}
+                  </label>
                   <div className="flex items-center gap-2">
                     <div className="flex-1 bg-osu-surface px-3 py-2 rounded-lg border border-white/12 text-white/80 truncate select-text">
                       {draft.osuDirectory || status.resolvedOsuDirectory || t.osuFolderNotFound}
@@ -1058,6 +1189,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {status.edition === 'lazer' && (
+                  <div className="rounded-xl bg-osu-bg/65 border border-white/10 p-3.5 space-y-2">
+                    <label className="block font-bold text-white/90">{t.lazerExeLabel}</label>
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 bg-osu-surface px-3 py-2 rounded-lg border border-white/12 text-white/80 truncate select-text">
+                        {draft.lazerExecutablePath || status.resolvedLazerExecutablePath || t.lazerExeNotFound}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleBrowseLazerExe}
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-osu-card hover:bg-osu-cardHover text-white font-bold border border-white/12 shrink-0"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5" />
+                        <span>{t.lazerExeBrowse}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <PillToggle
                   checked={draft.startWithWindows}

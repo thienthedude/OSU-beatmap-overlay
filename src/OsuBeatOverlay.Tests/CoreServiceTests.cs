@@ -1439,6 +1439,35 @@ public sealed class CoreServiceTests
         }
     }
 
+    [Fact]
+    public void TosuUpdaterService_ParsesGithubReleaseAndComparesVersions()
+    {
+        const string githubReleaseJson = """
+        {
+          "tag_name": "v4.29.1",
+          "html_url": "https://github.com/tosuapp/tosu/releases/tag/v4.29.1",
+          "published_at": "2026-12-20T12:00:00Z",
+          "assets": [
+            { "name": "tosu-linux-v4.29.1.zip", "browser_download_url": "https://github.com/tosuapp/tosu/releases/download/v4.29.1/tosu-linux-v4.29.1.zip" },
+            { "name": "tosu-windows-v4.29.1.zip", "browser_download_url": "https://github.com/tosuapp/tosu/releases/download/v4.29.1/tosu-windows-v4.29.1.zip" }
+          ]
+        }
+        """;
+
+        using var doc = System.Text.Json.JsonDocument.Parse(githubReleaseJson);
+        var info = TosuUpdaterService.ParseGithubReleaseJson(doc.RootElement, "v4.27.0");
+        Assert.Equal("v4.27.0", info.CurrentVersion);
+        Assert.Equal("v4.29.1", info.LatestVersion);
+        Assert.True(info.UpdateAvailable);
+        Assert.Equal("tosu-windows-v4.29.1.zip", info.AssetName);
+        Assert.EndsWith("tosu-windows-v4.29.1.zip", info.DownloadUrl);
+
+        var same = TosuUpdaterService.ParseGithubReleaseJson(doc.RootElement, "4.29.1");
+        Assert.False(same.UpdateAvailable);
+        Assert.True(TosuUpdaterService.IsNewerVersion("v4.30.0", "v4.29.1"));
+        Assert.False(TosuUpdaterService.IsNewerVersion("v4.27.0", "v4.29.1"));
+    }
+
     private sealed class FakeLauncher : IOsuImportLauncher
     {
         public List<string> Launched { get; } = [];

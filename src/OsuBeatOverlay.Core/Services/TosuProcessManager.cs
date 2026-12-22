@@ -12,7 +12,11 @@ public sealed partial class TosuProcessManager : IDisposable
     [GeneratedRegex(@"\x1B\[[0-9;]*[mK]")]
     private static partial Regex AnsiEscapeRegex();
 
+    [GeneratedRegex(@"\b(v?\d+\.\d+\.\d+)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex TosuVersionRegex();
+
     private readonly object _lock = new();
+    private readonly string _appDataFolderName;
     private Process? _managedProcess;
     private string _managedSourcePath = string.Empty;
     private string _managedRuntimePath = string.Empty;
@@ -20,9 +24,34 @@ public sealed partial class TosuProcessManager : IDisposable
     private bool _managedIngameOverlay;
     private string _lastResolvedPath = string.Empty;
     private string _lastError = string.Empty;
+    private string _detectedVersion = string.Empty;
     private bool _disposed;
 
     public event Action? StateChanged;
+
+    public TosuProcessManager(string? appDataFolderName = null)
+    {
+        _appDataFolderName = string.IsNullOrWhiteSpace(appDataFolderName) ? "OsuBeatOverlay" : appDataFolderName;
+    }
+
+    public string ManagedTosuStagingDirectory =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            _appDataFolderName,
+            "tosu");
+
+    public string DetectedTosuVersion
+    {
+        get
+        {
+            lock (_lock)
+            {
+                if (!string.IsNullOrWhiteSpace(_detectedVersion))
+                    return _detectedVersion;
+            }
+            return ReadSavedVersionTag(ManagedTosuStagingDirectory);
+        }
+    }
 
     public bool IsManagedRunning
     {
@@ -165,7 +194,24 @@ public sealed partial class TosuProcessManager : IDisposable
         return targetExePath;
     }
 
-    public static string ResolveTosuExecutablePath(string? configuredPath, string? appBaseDir = null)
+    public static string ReadSavedVersionTag(string? tosuDir)
+    {
+        if (string.IsNullOrWhiteSpace(tosuDir))
+            return string.Empty;
+        try
+        {
+            var path = Path.Combine(tosuDir, "version.txt");
+            if (File.Exists(path))
+                return File.ReadAllText(path).Trim();
+        }
+        catch
+        {
+            // Ignore unreadable tag file
+        }
+        return string.Empty;
+    }
+
+    public static string ResolveTosuExecutablePath(string? configuredPath, string? appBaseDir = null, string? appDataFolderName = null)
     {
         if (!string.IsNullOrWhiteSpace(configuredPath))
         {
@@ -180,14 +226,26 @@ public sealed partial class TosuProcessManager : IDisposable
 
         var baseDir = !string.IsNullOrWhiteSpace(appBaseDir) ? appBaseDir : AppContext.BaseDirectory;
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var folder = string.IsNullOrWhiteSpace(appDataFolderName) ? "OsuBeatOverlay" : appDataFolderName;
 
-        var candidates = new List<string>
+        var candidates = new List<string>();
+
+        // If the user previously auto-updated tosu via GitHub Updater, prefer that newer managed binary first
+        var managedDir = Path.Combine(localAppData, folder, "tosu");
+        var managedExe = Path.Combine(managedDir, "tosu.exe");
+        if (File.Exists(managedExe) && File.Exists(Path.Combine(managedDir, "version.txt")))
         {
-            Path.Combine(baseDir, "tools", "tosu", "tosu.exe"),
-            Path.Combine(baseDir, "tosu", "tosu.exe"),
-            Path.Combine(baseDir, "tosu.exe"),
-            Path.Combine(localAppData, "OsuBeatOverlay", "tosu", "tosu.exe"),
-        };
+            candidates.Add(managedExe);
+        }
+
+        candidates.Add(Path.Combine(baseDir, "tools", "tosu", "tosu.exe"));
+        candidates.Add(Path.Combine(baseDir, "tosu", "tosu.exe"));
+        candidates.Add(Path.Combine(baseDir, "tosu.exe"));
+        candidates.Add(managedExe);
+        if (!string.Equals(folder, "OsuBeatOverlay", StringComparison.OrdinalIgnoreCase))
+        {
+            candidates.Add(Path.Combine(localAppData, "OsuBeatOverlay", "tosu", "tosu.exe"));
+        }
 
         // Dev-mode walk up to repo root tools/tosu/tosu.exe
         try
@@ -225,7 +283,7 @@ public sealed partial class TosuProcessManager : IDisposable
         {
             if (_disposed) return;
 
-            _lastResolvedPath = ResolveTosuExecutablePath(configuredTosuPath);
+            _lastResolvedPath = ResolveTosuExecutablePath(configuredTosuPath, appDataFolderName: _appDataFolderName);
             _lastError = string.Empty;
 
             if (!liveHudEnabled || !autoManageTosu)
@@ -283,7 +341,7 @@ public sealed partial class TosuProcessManager : IDisposable
         {
             if (_disposed) return;
             StopManagedLocked();
-            _lastResolvedPath = ResolveTosuExecutablePath(configuredTosuPath);
+            _lastResolvedPath = ResolveTosuExecutablePath(configuredTosuPath, appDataFolderName: _appDataFolderName);
             _lastError = string.Empty;
 
             if (string.IsNullOrWhiteSpace(_lastResolvedPath))
@@ -377,7 +435,7 @@ public sealed partial class TosuProcessManager : IDisposable
     {
         try
         {
-            var runtimeExePath = PrepareRuntimeExecutablePath(sourceExePath);
+            var runtimeExePath = PrepareRuntimeExecutablePath(sourceExePath, ManagedTosuStagingDirectory);
             EnsureSilentSafeTosuEnv(runtimeExePath, telemetryEndpoint, enableIngameOverlay);
             TosuIngameHudExporter.EnsureIngameHudAssets(runtimeExePath, hudSettings);
 
@@ -454,6 +512,23 @@ public sealed partial class TosuProcessManager : IDisposable
         var line = AnsiEscapeRegex().Replace(rawLine, string.Empty).Trim();
         if (line.Length == 0)
             return;
+
+        // Capture live tosu version printed at startup (e.g. "4.27.0 00:00:00.164 Starting tosu")
+        if (string.IsNullOrEmpty(_detectedVersion))
+        {
+            var vm = TosuVersionRegex().Match(line);
+            if (vm.Success && (line.Contains("Starting tosu", StringComparison.OrdinalIgnoreCase) || line.Contains("latest version", StringComparison.OrdinalIgnoreCase)))
+            {
+                var ver = vm.Groups[1].Value;
+                if (!ver.StartsWith('v')) ver = "v" + ver;
+                lock (_lock)
+                {
+                    if (ReferenceEquals(_managedProcess, sourceProc))
+                        _detectedVersion = ver;
+                }
+                StateChanged?.Invoke();
+            }
+        }
 
         if (line.Contains("Dashboard server started", StringComparison.OrdinalIgnoreCase))
         {

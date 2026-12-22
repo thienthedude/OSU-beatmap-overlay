@@ -9,7 +9,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>OsuBeatOverlay</AssemblyName>
     <RootNamespace>OsuBeatOverlay.App</RootNamespace>
-    <Version>1.3.3</Version>
+    <Version>1.4.0</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
 

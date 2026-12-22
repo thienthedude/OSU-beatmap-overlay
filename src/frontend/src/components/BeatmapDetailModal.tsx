@@ -32,6 +32,7 @@ interface BeatmapDetailModalProps {
   isPlayingPreview: boolean;
   username?: string;
   defaultCountryCode?: string;
+  isLazerEdition?: boolean;
   onTogglePreview: (item: BeatmapsetItem) => void;
   onDownload: (item: BeatmapsetItem, noVideo: boolean) => void;
   onSearchTag: (tag: string) => void;
@@ -94,6 +95,7 @@ export const BeatmapDetailModal: React.FC<BeatmapDetailModalProps> = ({
   isPlayingPreview,
   username,
   defaultCountryCode,
+  isLazerEdition = false,
   onTogglePreview,
   onDownload,
   onSearchTag,
@@ -525,6 +527,7 @@ export const BeatmapDetailModal: React.FC<BeatmapDetailModalProps> = ({
                       : 'osu'
               }
               defaultCountryCode={defaultCountryCode}
+              defaultClassicOnly={!isLazerEdition}
               username={username}
               compact
             />

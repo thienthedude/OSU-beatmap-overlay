@@ -10,6 +10,7 @@ public sealed class OsuWindowTracker : IDisposable
     private readonly DispatcherTimer _pollTimer;
     private readonly Win32Interop.WinEventDelegate _eventCallback;
     private readonly List<IntPtr> _hooks = [];
+    private readonly bool _targetLazer;
 
     private IntPtr _osuHwnd = IntPtr.Zero;
     private Win32Interop.RECT _lastValidBounds;
@@ -24,9 +25,10 @@ public sealed class OsuWindowTracker : IDisposable
     public OsuWindowState CurrentState => _currentState;
     public IntPtr OsuWindowHandle => _osuHwnd;
 
-    public OsuWindowTracker(Dispatcher dispatcher)
+    public OsuWindowTracker(Dispatcher dispatcher, bool targetLazer = false)
     {
         _dispatcher = dispatcher;
+        _targetLazer = targetLazer;
         _eventCallback = OnWinEvent;
 
         _pollTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
@@ -220,9 +222,12 @@ public sealed class OsuWindowTracker : IDisposable
                     if (handle == IntPtr.Zero || !Win32Interop.IsWindow(handle))
                         continue;
 
-                    // Ignore osu!lazer (its title is "osu! (lazer)")
+                    // Pure public USER32 title & class check (zero OpenProcess):
+                    // osu!lazer uses SDL2/osu-framework ("SDL_app") or title containing "lazer",
+                    // whereas osu! stable uses WinForms ("WindowsForms10.*").
                     var title = Win32Interop.GetWindowTitle(handle);
-                    if (title.Contains("lazer", StringComparison.OrdinalIgnoreCase))
+                    var className = Win32Interop.GetWindowClassName(handle);
+                    if (!IsMatchingOsuWindow(title, className, _targetLazer))
                         continue;
 
                     _osuHwnd = handle;
@@ -238,6 +243,15 @@ public sealed class OsuWindowTracker : IDisposable
         {
             // Process enumeration may throw transiently
         }
+    }
+
+    public static bool IsMatchingOsuWindow(string title, string className, bool targetLazer)
+    {
+        var isLazerWindow =
+            title.Contains("lazer", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(className, "SDL_app", StringComparison.OrdinalIgnoreCase);
+
+        return targetLazer ? isLazerWindow : !isLazerWindow;
     }
 
     private void PublishIfChanged(OsuWindowState next)

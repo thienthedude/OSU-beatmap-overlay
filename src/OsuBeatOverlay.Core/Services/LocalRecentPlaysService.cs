@@ -28,7 +28,7 @@ public sealed partial class LocalRecentPlaysService
 
     public event Action<List<SessionPlayItem>>? SessionPlaysChanged;
 
-    public LocalRecentPlaysService(string? customSessionPath = null)
+    public LocalRecentPlaysService(string? customSessionPath = null, string? appDataFolderName = null)
     {
         if (!string.IsNullOrWhiteSpace(customSessionPath))
         {
@@ -37,7 +37,8 @@ public sealed partial class LocalRecentPlaysService
         else
         {
             var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            var dir = Path.Combine(appData, "OsuBeatOverlay");
+            var folder = string.IsNullOrWhiteSpace(appDataFolderName) ? "OsuBeatOverlay" : appDataFolderName;
+            var dir = Path.Combine(appData, folder);
             Directory.CreateDirectory(dir);
             _sessionHistoryPath = Path.Combine(dir, "session_recent.json");
         }

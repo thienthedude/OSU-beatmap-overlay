@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>OsuBeatOverlay-Lazer</AssemblyName>
+    <RootNamespace>OsuBeatOverlay.App</RootNamespace>
+    <Version>1.4.0</Version>
+    <DefineConstants>$(DefineConstants);OSU_LAZER</DefineConstants>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OsuBeatOverlay.Core\OsuBeatOverlay.Core.csproj" />
+    <ProjectReference Include="..\OsuBeatOverlay.Lazer.Core\OsuBeatOverlay.Lazer.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3124.44" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ApplicationDefinition Include="..\OsuBeatOverlay.App\App.xaml" Link="App.xaml" />
+    <Page Include="..\OsuBeatOverlay.App\Windows\*.xaml" Link="Windows\%(Filename)%(Extension)" />
+    <Compile Include="..\OsuBeatOverlay.App\App.xaml.cs" Link="App.xaml.cs" />
+    <Compile Include="..\OsuBeatOverlay.App\Native\*.cs" Link="Native\%(Filename)%(Extension)" />
+    <Compile Include="..\OsuBeatOverlay.App\Services\*.cs" Link="Services\%(Filename)%(Extension)" />
+    <Compile Include="..\OsuBeatOverlay.App\Windows\*.cs" Link="Windows\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('..\OsuBeatOverlay.App\wwwroot')">
+    <Content Include="..\OsuBeatOverlay.App\wwwroot\**\*" Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

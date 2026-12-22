@@ -263,6 +263,7 @@ export const CountryRankingView: React.FC<CountryRankingViewProps> = ({
           beatmapChecksum={activeChecksum}
           mode={activeMode}
           defaultCountryCode={effectiveCountry}
+          defaultClassicOnly={status.edition !== 'lazer'}
           username={username}
         />
       )}

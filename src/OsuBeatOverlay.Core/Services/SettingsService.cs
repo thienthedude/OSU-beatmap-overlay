@@ -7,7 +7,7 @@ namespace OsuBeatOverlay.Core.Services;
 public sealed class SettingsService
 {
     private const string StartupRunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string StartupValueName = "OsuBeatOverlay";
+    private const string DefaultStartupValueName = "OsuBeatOverlay";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -17,13 +17,16 @@ public sealed class SettingsService
     };
 
     private readonly string _settingsPath;
+    private readonly string _startupValueName;
     private readonly object _lock = new();
     private AppSettings _current;
 
     public event Action<AppSettings>? SettingsChanged;
 
-    public SettingsService(string? customSettingsPath = null)
+    public SettingsService(string? customSettingsPath = null, string? appDataFolderName = null, string? startupValueName = null)
     {
+        _startupValueName = string.IsNullOrWhiteSpace(startupValueName) ? DefaultStartupValueName : startupValueName;
+
         if (!string.IsNullOrWhiteSpace(customSettingsPath))
         {
             _settingsPath = customSettingsPath;
@@ -31,7 +34,8 @@ public sealed class SettingsService
         else
         {
             var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            var dir = Path.Combine(appData, "OsuBeatOverlay");
+            var folder = string.IsNullOrWhiteSpace(appDataFolderName) ? "OsuBeatOverlay" : appDataFolderName;
+            var dir = Path.Combine(appData, folder);
             Directory.CreateDirectory(dir);
             _settingsPath = Path.Combine(dir, "settings.json");
         }
@@ -61,15 +65,16 @@ public sealed class SettingsService
 
         if (applyStartupRegistry)
         {
-            TryApplyStartupRegistration(normalized.StartWithWindows);
+            TryApplyStartupRegistration(normalized.StartWithWindows, _startupValueName);
         }
 
         SettingsChanged?.Invoke(normalized.Clone());
         return normalized.Clone();
     }
 
-    public static bool TryApplyStartupRegistration(bool enabled)
+    public static bool TryApplyStartupRegistration(bool enabled, string? startupValueName = null)
     {
+        var valueName = string.IsNullOrWhiteSpace(startupValueName) ? DefaultStartupValueName : startupValueName;
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(StartupRunKey, writable: true);
@@ -82,12 +87,12 @@ public sealed class SettingsService
                 if (string.IsNullOrWhiteSpace(exePath))
                     return false;
 
-                key.SetValue(StartupValueName, $"\"{exePath}\" --minimized");
+                key.SetValue(valueName, $"\"{exePath}\" --minimized");
             }
             else
             {
-                if (key.GetValue(StartupValueName) is not null)
-                    key.DeleteValue(StartupValueName, throwOnMissingValue: false);
+                if (key.GetValue(valueName) is not null)
+                    key.DeleteValue(valueName, throwOnMissingValue: false);
             }
 
             return true;

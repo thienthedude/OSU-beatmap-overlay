@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = '1.0.0',
+    [string]$Version = '1.4.0',
     [switch]$SkipBuild,
     [switch]$KeepOldReleases
 )
@@ -8,10 +8,15 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $root = Split-Path -Parent $PSScriptRoot
-$appProj = Join-Path $root 'src\OsuBeatOverlay.App\OsuBeatOverlay.App.csproj'
+$stableProj = Join-Path $root 'src\OsuBeatOverlay.App\OsuBeatOverlay.App.csproj'
+$lazerProj = Join-Path $root 'src\OsuBeatOverlay.Lazer.App\OsuBeatOverlay.Lazer.App.csproj'
 $stageRoot = Join-Path $root 'publish\release-stage'
-$selfDir = Join-Path $stageRoot 'self-contained'
-$lightDir = Join-Path $stageRoot 'lightweight'
+
+$stableSelfDir = Join-Path $stageRoot 'self-contained'
+$stableLightDir = Join-Path $stageRoot 'lightweight'
+$lazerSelfDir = Join-Path $stageRoot 'lazer-self-contained'
+$lazerLightDir = Join-Path $stageRoot 'lazer-lightweight'
+
 $outDir = Join-Path $root "publish\releases\v$Version"
 $tosuExe = Join-Path $root 'tools\tosu\tosu.exe'
 
@@ -28,20 +33,32 @@ if (-not $SkipBuild) {
 
     if (Test-Path $stageRoot) { Remove-Item -Recurse -Force $stageRoot }
 
-    Write-Host '==> Publishing Self-Contained win-x64...' -ForegroundColor Cyan
-    dotnet publish $appProj -c Release -r win-x64 --self-contained true `
+    Write-Host '==> Publishing osu! stable (Self-Contained win-x64)...' -ForegroundColor Cyan
+    dotnet publish $stableProj -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
         -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false `
-        -o $selfDir
+        -o $stableSelfDir
 
-    Write-Host '==> Publishing Lightweight win-x64...' -ForegroundColor Cyan
-    dotnet publish $appProj -c Release -r win-x64 --self-contained false `
+    Write-Host '==> Publishing osu! stable (Lightweight win-x64)...' -ForegroundColor Cyan
+    dotnet publish $stableProj -c Release -r win-x64 --self-contained false `
         -p:PublishSingleFile=true -p:DebugType=none -p:DebugSymbols=false `
-        -o $lightDir
+        -o $stableLightDir
+
+    Write-Host '==> Publishing osu!lazer (Self-Contained win-x64)...' -ForegroundColor Cyan
+    dotnet publish $lazerProj -c Release -r win-x64 --self-contained true `
+        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false `
+        -o $lazerSelfDir
+
+    Write-Host '==> Publishing osu!lazer (Lightweight win-x64)...' -ForegroundColor Cyan
+    dotnet publish $lazerProj -c Release -r win-x64 --self-contained false `
+        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:DebugType=none -p:DebugSymbols=false `
+        -o $lazerLightDir
 }
 
 # Clean unnecessary XML docs / PDB symbols from staging outputs
-foreach ($dir in @($selfDir, $lightDir)) {
+foreach ($dir in @($stableSelfDir, $stableLightDir, $lazerSelfDir, $lazerLightDir)) {
     if (Test-Path $dir) {
         Get-ChildItem -Path (Join-Path $dir '*') -Include '*.xml','*.pdb' -File -ErrorAction SilentlyContinue | Remove-Item -Force
     }
@@ -57,28 +74,57 @@ if (-not $KeepOldReleases -and (Test-Path $releasesRoot)) {
 if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
-$quickGuide = @"
-OsuBeatOverlay v$Version — Hướng dẫn nhanh / Quick Start
-========================================================
+$stableQuickGuide = @"
+OsuBeatOverlay v$Version (osu! stable) — Hướng dẫn nhanh / Quick Start
+======================================================================
 
 [Tiếng Việt]
 1. Giải nén toàn bộ thư mục này ra bất kỳ đâu (khuyến nghị ngoài thư mục tạm).
 2. Mở file OsuBeatOverlay.exe (ứng dụng sẽ chạy ngầm dưới System Tray).
 3. Mở osu! (stable) ở chế độ Borderless hoặc Windowed (khuyên dùng, 100% Zero-Touch).
-4. Bấm phím tắt Alt + D (hoặc nút nổi bên cạnh màn hình ở Song Select) để mở Overlay tải map, xem Profile và Cài đặt.
+4. Bấm phím tắt Alt + D (hoặc nút nổi bên cạnh màn hình ở Song Select) để mở Overlay tải map, xem Profile, BXH Quốc gia và Cài đặt.
 5. Hỗ trợ Exclusive Fullscreen:
    - Overlay tải map (Alt + D): Tự động thu nhỏ/trả lại Fullscreen khi mở và đóng.
    - Live PP HUD: Có thể chọn đẩy sang Màn hình phụ (Zero-Touch, không inject DLL) hoặc bật công tắc nâng cao "tosu In-Game Overlay" trong Cài đặt -> Live PP HUD (bấm Ctrl + Shift + Space trong game để thêm "OsuBeatOverlay Live PP HUD").
-6. Live PP HUD & tosu:
+6. Live PP HUD & Cập nhật tosu 1-click:
    - Nếu dùng bản All-in-One: tosu.exe đã được đóng gói sẵn trong tools\tosu\tosu.exe và tự chạy ẩn cùng app (tự tắt khi đóng app).
-   - Nếu dùng bản không kèm tosu: tải tosu.exe từ https://github.com/tosuapp/tosu/releases và đặt vào tools\tosu\tosu.exe hoặc chọn trong Cài đặt -> Live PP HUD.
+   - Có thể bấm "Kiểm tra & Cập nhật tosu" ngay trong Cài đặt -> Live PP HUD để tự tải bản mới nhất từ GitHub tosuapp/tosu.
 
 [English]
 1. Extract this archive to any folder.
 2. Run OsuBeatOverlay.exe (lives in System Tray).
 3. Launch osu! (stable) in Borderless or Windowed mode.
-4. Press Alt + D (or click the edge floating handle in Song Select) to browse/download beatmaps, view Profile/Recent plays, or open Settings.
+4. Press Alt + D (or click the edge floating handle in Song Select) to browse/download beatmaps, view Profile/Country Ranking, or open Settings.
 5. Anti-cheat safe: Zero DLL injection, zero OpenProcess / ReadProcessMemory in OsuBeatOverlay, and ENABLE_INGAME_OVERLAY=false enforced for bundled tosu.
+
+GitHub: https://github.com/thienthedude/OSU-beatmap-overlay
+"@
+
+$lazerQuickGuide = @"
+OsuBeatOverlay Lazer v$Version (osu!lazer) — Hướng dẫn nhanh / Quick Start
+==========================================================================
+
+[Tiếng Việt]
+1. Giải nén toàn bộ thư mục này ra bất kỳ đâu (khuyến nghị ngoài thư mục tạm).
+2. Mở file OsuBeatOverlay-Lazer.exe (ứng dụng chạy ngầm dưới System Tray, cấu hình riêng biệt không đụng bản stable).
+3. Mở osu!lazer ở chế độ Borderless hoặc Windowed (khuyên dùng, 100% Zero-Touch).
+4. Bấm phím tắt Alt + D (hoặc nút nổi bên mép màn hình) để mở Overlay tải map, xem Profile, BXH Quốc gia (mặc định tính điểm Lazer) và Cài đặt.
+5. Cách hoạt động với osu!lazer:
+   - Tự nhận thư mục dữ liệu %APPDATA%\osu (kể cả khi bạn đã chuyển ổ đĩa qua storage.ini).
+   - Đọc thư viện beatmap & điểm local từ client.realm bằng bản sao snapshot Read-Only hoàn toàn tách biệt (không bao giờ khóa database của game).
+   - Tải map mới sẽ tự nạp vào osu!lazer qua IPC tiêu chuẩn (osu!.exe "<file.osz>") và tự chờ bạn chơi xong bài nếu đang trong gameplay.
+6. Live PP HUD & Cập nhật tosu 1-click (Rất quan trọng cho osu!lazer):
+   - Khi osu!lazer có bản update lớn làm thay đổi bộ nhớ, chỉ cần mở Cài đặt -> Live PP HUD -> bấm "Kiểm tra & Cập nhật tosu" để tự tải bản tosu.exe mới nhất từ GitHub tosuapp/tosu.
+7. 100% Anti-Cheat Safe:
+   - Không inject DLL, không OpenProcess / ReadProcessMemory, không cài custom ruleset/plugin vào osu!lazer, và ép ENABLE_INGAME_OVERLAY=false mặc định cho tosu.
+
+[English]
+1. Extract this archive to any folder.
+2. Run OsuBeatOverlay-Lazer.exe (lives in System Tray; uses isolated config under %APPDATA%\OsuBeatOverlay-Lazer).
+3. Launch osu!lazer in Borderless or Windowed mode.
+4. Press Alt + D to browse/download beatmaps (imported via standard osu!lazer IPC), inspect Country Rankings (Lazer scoring by default), or open Settings.
+5. Reads client.realm safely via lock-free read-only DynamicRealm snapshots. Use Settings -> Live PP HUD -> Check & Update tosu whenever osu!lazer updates break memory offsets.
+6. Anti-cheat safe: Zero DLL injection, zero OpenProcess / ReadProcessMemory, zero custom rulesets/plugins.
 
 GitHub: https://github.com/thienthedude/OSU-beatmap-overlay
 "@
@@ -94,14 +140,15 @@ Releases:              https://github.com/tosuapp/tosu/releases
 
 OsuBeatOverlay communicates with tosu solely over localhost WebSocket (127.0.0.1:24050)
 and enforces ENABLE_INGAME_OVERLAY=false so no DLL is injected into osu!.exe.
-You may replace tools\tosu\tosu.exe with any version of tosu at any time.
+You may replace tools\tosu\tosu.exe with any version of tosu at any time (or update via Settings -> Live PP HUD).
 "@
 
 function New-ReleaseZip {
     param(
         [string]$SourceDir,
         [string]$ZipName,
-        [bool]$IncludeTosu
+        [bool]$IncludeTosu,
+        [string]$GuideContent
     )
 
     $tmpPack = Join-Path $stageRoot ("pack_" + [System.IO.Path]::GetFileNameWithoutExtension($ZipName))
@@ -109,7 +156,7 @@ function New-ReleaseZip {
     New-Item -ItemType Directory -Force -Path $tmpPack | Out-Null
 
     Copy-Item -Path (Join-Path $SourceDir '*') -Destination $tmpPack -Recurse -Force
-    [System.IO.File]::WriteAllText((Join-Path $tmpPack 'README-HUONG-DAN.txt'), $quickGuide, [System.Text.UTF8Encoding]::new($true))
+    [System.IO.File]::WriteAllText((Join-Path $tmpPack 'README-HUONG-DAN.txt'), $GuideContent, [System.Text.UTF8Encoding]::new($true))
 
     if ($IncludeTosu -and (Test-Path $tosuExe)) {
         $destTosu = Join-Path $tmpPack 'tools\tosu'
@@ -126,11 +173,28 @@ function New-ReleaseZip {
 }
 
 $zips = @()
-if (Test-Path $tosuExe) {
-    $zips += New-ReleaseZip -SourceDir $selfDir -ZipName "OsuBeatOverlay-v$Version-win-x64-Portable-AllInOne.zip" -IncludeTosu $true
+
+# --- osu! stable Edition ---
+if (Test-Path $stableSelfDir) {
+    if (Test-Path $tosuExe) {
+        $zips += New-ReleaseZip -SourceDir $stableSelfDir -ZipName "OsuBeatOverlay-v$Version-win-x64-Portable-AllInOne.zip" -IncludeTosu $true -GuideContent $stableQuickGuide
+    }
+    $zips += New-ReleaseZip -SourceDir $stableSelfDir -ZipName "OsuBeatOverlay-v$Version-win-x64-Portable-NoTosu.zip" -IncludeTosu $false -GuideContent $stableQuickGuide
 }
-$zips += New-ReleaseZip -SourceDir $selfDir -ZipName "OsuBeatOverlay-v$Version-win-x64-Portable-NoTosu.zip" -IncludeTosu $false
-$zips += New-ReleaseZip -SourceDir $lightDir -ZipName "OsuBeatOverlay-v$Version-win-x64-Lightweight.zip" -IncludeTosu $false
+if (Test-Path $stableLightDir) {
+    $zips += New-ReleaseZip -SourceDir $stableLightDir -ZipName "OsuBeatOverlay-v$Version-win-x64-Lightweight.zip" -IncludeTosu $false -GuideContent $stableQuickGuide
+}
+
+# --- osu!lazer Edition ---
+if (Test-Path $lazerSelfDir) {
+    if (Test-Path $tosuExe) {
+        $zips += New-ReleaseZip -SourceDir $lazerSelfDir -ZipName "OsuBeatOverlay-Lazer-v$Version-win-x64-Portable-AllInOne.zip" -IncludeTosu $true -GuideContent $lazerQuickGuide
+    }
+    $zips += New-ReleaseZip -SourceDir $lazerSelfDir -ZipName "OsuBeatOverlay-Lazer-v$Version-win-x64-Portable-NoTosu.zip" -IncludeTosu $false -GuideContent $lazerQuickGuide
+}
+if (Test-Path $lazerLightDir) {
+    $zips += New-ReleaseZip -SourceDir $lazerLightDir -ZipName "OsuBeatOverlay-Lazer-v$Version-win-x64-Lightweight.zip" -IncludeTosu $false -GuideContent $lazerQuickGuide
+}
 
 $checksumLines = foreach ($z in $zips) {
     $h = (Get-FileHash -Path $z -Algorithm SHA256).Hash.ToLowerInvariant()

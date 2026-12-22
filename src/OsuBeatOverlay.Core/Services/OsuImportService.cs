@@ -45,12 +45,14 @@ public sealed class OsuImportService
         Action<string, string, string?> StatusCallback);
 
     private readonly SettingsService _settings;
-    private readonly LocalLibraryService _library;
+    private readonly ILocalLibraryService _library;
     private readonly IOsuImportLauncher _launcher;
+    private readonly string _lazerImportsDir;
     private readonly ConcurrentQueue<PendingImport> _pendingImports = new();
     private readonly SemaphoreSlim _flushLock = new(1, 1);
 
     private OsuWindowState _lastOsuState = OsuWindowState.NotRunning;
+    private volatile bool _isPlayingViaTelemetry;
 
     public event Action<int>? PendingCountChanged;
 
@@ -58,17 +60,37 @@ public sealed class OsuImportService
 
     public OsuImportService(
         SettingsService settings,
-        LocalLibraryService library,
-        IOsuImportLauncher? launcher = null)
+        ILocalLibraryService library,
+        IOsuImportLauncher? launcher = null,
+        string? appDataFolderName = null)
     {
         _settings = settings;
         _library = library;
         _launcher = launcher ?? new ProcessOsuImportLauncher();
+        var folder = string.IsNullOrWhiteSpace(appDataFolderName)
+            ? (library.IsLazerEdition ? "OsuBeatOverlay-Lazer" : "OsuBeatOverlay")
+            : appDataFolderName;
+        _lazerImportsDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            folder,
+            "imports");
     }
+
+    public void UpdateTelemetryGameplayState(bool isPlayingMap)
+    {
+        var wasPlaying = _isPlayingViaTelemetry;
+        _isPlayingViaTelemetry = isPlayingMap;
+        if (wasPlaying && !isPlayingMap && _lastOsuState.IsRunning && !_pendingImports.IsEmpty)
+        {
+            _ = FlushPendingImportsAsync();
+        }
+    }
+
+    private bool IsCurrentlyPlaying => _lastOsuState.IsPlayingMap || _isPlayingViaTelemetry;
 
     public void UpdateOsuWindowState(OsuWindowState state)
     {
-        var wasPlaying = _lastOsuState.IsPlayingMap;
+        var wasPlaying = IsCurrentlyPlaying;
         _lastOsuState = state;
 
         if (!string.IsNullOrWhiteSpace(state.OsuExecutablePath))
@@ -77,7 +99,7 @@ public sealed class OsuImportService
         }
 
         // Flush deferred imports once gameplay ends (or osu! becomes ready)
-        if (state.IsRunning && !state.IsPlayingMap && !_pendingImports.IsEmpty && (wasPlaying || !_pendingImports.IsEmpty))
+        if (state.IsRunning && !IsCurrentlyPlaying && !_pendingImports.IsEmpty && (wasPlaying || !_pendingImports.IsEmpty))
         {
             _ = FlushPendingImportsAsync();
         }
@@ -92,6 +114,23 @@ public sealed class OsuImportService
         var currentSettings = _settings.Current;
         var state = _lastOsuState;
 
+        if (_library.IsLazerEdition)
+        {
+            // osu!lazer has no Songs/ folder — always stage cleanly and import via osu!.exe IPC
+            var stagedPath = StageOszForLazerImport(oszFilePath);
+            if (state.IsRunning && IsCurrentlyPlaying)
+            {
+                _pendingImports.Enqueue(new PendingImport(taskId, beatmapsetId, stagedPath, statusCallback));
+                PendingCountChanged?.Invoke(_pendingImports.Count);
+                return new ImportResult(
+                    DownloadStatuses.WaitingForGameplayEnd,
+                    stagedPath,
+                    "Queued until current Lazer play finishes");
+            }
+
+            return await ExecuteLazerImportAsync(beatmapsetId, stagedPath, state.IsRunning);
+        }
+
         if (currentSettings.ImportMode == "SilentSongs" || !state.IsRunning)
         {
             var destPath = CopyIntoSongsFolder(oszFilePath);
@@ -104,7 +143,7 @@ public sealed class OsuImportService
 
         // InstantSmart mode while osu! is running:
         // If user is actively playing a map, wait until gameplay finishes to avoid stealing focus!
-        if (state.IsPlayingMap)
+        if (IsCurrentlyPlaying)
         {
             _pendingImports.Enqueue(new PendingImport(taskId, beatmapsetId, oszFilePath, statusCallback));
             PendingCountChanged?.Invoke(_pendingImports.Count);
@@ -124,14 +163,16 @@ public sealed class OsuImportService
 
         try
         {
-            while (_lastOsuState.IsRunning && !_lastOsuState.IsPlayingMap && _pendingImports.TryDequeue(out var pending))
+            while (_lastOsuState.IsRunning && !IsCurrentlyPlaying && _pendingImports.TryDequeue(out var pending))
             {
                 PendingCountChanged?.Invoke(_pendingImports.Count);
                 pending.StatusCallback(pending.TaskId, DownloadStatuses.Importing, null);
 
                 try
                 {
-                    var result = await ExecuteInstantImportAsync(pending.BeatmapsetId, pending.OszFilePath);
+                    var result = _library.IsLazerEdition
+                        ? await ExecuteLazerImportAsync(pending.BeatmapsetId, pending.OszFilePath, osuRunning: true)
+                        : await ExecuteInstantImportAsync(pending.BeatmapsetId, pending.OszFilePath);
                     pending.StatusCallback(pending.TaskId, result.FinalStatus, result.Message);
                 }
                 catch (Exception ex)
@@ -139,7 +180,7 @@ public sealed class OsuImportService
                     pending.StatusCallback(pending.TaskId, DownloadStatuses.Failed, ex.Message);
                 }
 
-                // Small spacing so osu! stable IPC handles multiple queued .osz cleanly
+                // Small spacing so osu! IPC handles multiple queued .osz cleanly
                 await Task.Delay(350);
             }
         }
@@ -147,6 +188,46 @@ public sealed class OsuImportService
         {
             PendingCountChanged?.Invoke(_pendingImports.Count);
             _flushLock.Release();
+        }
+    }
+
+    private Task<ImportResult> ExecuteLazerImportAsync(long beatmapsetId, string stagedOszPath, bool osuRunning)
+    {
+        var lazerExe = _lastOsuState.OsuExecutablePath ?? _library.GetOsuExecutablePath();
+        if (!string.IsNullOrWhiteSpace(lazerExe) && File.Exists(lazerExe))
+        {
+            _launcher.LaunchOszWithOsu(lazerExe, stagedOszPath);
+            _library.MarkOwned(beatmapsetId);
+            return Task.FromResult(new ImportResult(
+                DownloadStatuses.Completed,
+                stagedOszPath,
+                osuRunning ? "Imported into osu!lazer via IPC" : "Launched osu!lazer to import .osz"));
+        }
+
+        // If lazer executable wasn't located yet, keep the staged .osz ready for manual drag-drop/open
+        _library.MarkOwned(beatmapsetId);
+        return Task.FromResult(new ImportResult(
+            DownloadStatuses.Completed,
+            stagedOszPath,
+            "Saved .osz to imports/ (select osu!.exe Lazer in Settings for 1-click auto-import)"));
+    }
+
+    private string StageOszForLazerImport(string sourceOszPath)
+    {
+        try
+        {
+            Directory.CreateDirectory(_lazerImportsDir);
+            var fileName = Path.GetFileName(sourceOszPath);
+            var destPath = Path.Combine(_lazerImportsDir, fileName);
+            if (!string.Equals(Path.GetFullPath(sourceOszPath), Path.GetFullPath(destPath), StringComparison.OrdinalIgnoreCase))
+            {
+                File.Move(sourceOszPath, destPath, overwrite: true);
+            }
+            return destPath;
+        }
+        catch
+        {
+            return sourceOszPath;
         }
     }
 

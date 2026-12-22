@@ -129,6 +129,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <span className="hidden xl:inline font-extrabold text-sm tracking-tight text-white">
               {t.appName}
             </span>
+            {status.edition === 'lazer' && (
+              <span className="px-1.5 py-0.5 rounded-md bg-osu-accentDim border border-osu-accent/60 text-osu-accent text-[9.5px] font-black tracking-wider uppercase">
+                LAZER
+              </span>
+            )}
           </div>
 
           <nav

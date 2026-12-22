@@ -27,6 +27,9 @@ public sealed class HostEventMessage
 
 public sealed class HostStatusPayload
 {
+    public string Edition { get; set; } = "stable"; // "stable" | "lazer"
+    public string ResolvedLazerExecutablePath { get; set; } = string.Empty;
+    public string TosuVersion { get; set; } = string.Empty;
     public bool OsuRunning { get; set; }
     public bool OsuPlayingMap { get; set; }
     public string? CurrentPlayingTitle { get; set; }

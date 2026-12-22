@@ -7,20 +7,34 @@ using OsuBeatOverlay.App.Windows;
 using OsuBeatOverlay.Core.Models;
 using OsuBeatOverlay.Core.Native;
 using OsuBeatOverlay.Core.Services;
+#if OSU_LAZER
+using OsuBeatOverlay.Lazer.Core.Services;
+#endif
 
 namespace OsuBeatOverlay.App;
 
 public partial class App : System.Windows.Application
 {
+#if OSU_LAZER
+    private const bool IsLazerEdition = true;
+    private const string AppDataFolderName = "OsuBeatOverlay-Lazer";
+    private const string StartupValueName = "OsuBeatOverlay-Lazer";
+    private const string SingleInstanceMutexName = @"Global\OsuBeatOverlay_Lazer_SingleInstance_v1";
+    private const string ActivateEventName = @"Global\OsuBeatOverlay_Lazer_Activate_v1";
+#else
+    private const bool IsLazerEdition = false;
+    private const string AppDataFolderName = "OsuBeatOverlay";
+    private const string StartupValueName = "OsuBeatOverlay";
     private const string SingleInstanceMutexName = @"Global\OsuBeatOverlay_SingleInstance_v1";
     private const string ActivateEventName = @"Global\OsuBeatOverlay_Activate_v1";
+#endif
 
     private Mutex? _singleInstanceMutex;
     private EventWaitHandle? _activateEvent;
     private volatile bool _isShuttingDown;
 
     private SettingsService _settings = null!;
-    private LocalLibraryService _library = null!;
+    private ILocalLibraryService _library = null!;
     private MirrorApiService _mirrorApi = null!;
     private OsuImportService _importService = null!;
     private DownloadManagerService _downloads = null!;
@@ -28,6 +42,7 @@ public partial class App : System.Windows.Application
     private LocalRecentPlaysService _recentPlays = null!;
     private LiveTelemetryService _telemetry = null!;
     private TosuProcessManager _tosuManager = null!;
+    private TosuUpdaterService _tosuUpdater = null!;
     private SessionTrackerService _sessionTracker = null!;
     private MultiplayerWatcherService _multiplayerWatcher = null!;
     private MapRecommenderService _recommender = null!;
@@ -83,30 +98,35 @@ public partial class App : System.Windows.Application
 
         StartSingleInstanceActivationListener();
 
-        // Core services
-        _settings = new SettingsService();
+        // Core services (edition-isolated AppData folder & library backend)
+        _settings = new SettingsService(appDataFolderName: AppDataFolderName, startupValueName: StartupValueName);
+#if OSU_LAZER
+        _library = new LazerRealmLibraryService();
+#else
         _library = new LocalLibraryService();
+#endif
         _mirrorApi = new MirrorApiService();
-        _importService = new OsuImportService(_settings, _library);
+        _importService = new OsuImportService(_settings, _library, appDataFolderName: AppDataFolderName);
         _downloads = new DownloadManagerService(_settings, _importService);
         _profileService = new OsuProfileService();
-        _recentPlays = new LocalRecentPlaysService();
+        _recentPlays = new LocalRecentPlaysService(appDataFolderName: AppDataFolderName);
         _telemetry = new LiveTelemetryService();
-        _tosuManager = new TosuProcessManager();
-        _sessionTracker = new SessionTrackerService(initialDailyPpGoal: _settings.Current.DailyPpGoal);
+        _tosuManager = new TosuProcessManager(appDataFolderName: AppDataFolderName);
+        _tosuUpdater = new TosuUpdaterService();
+        _sessionTracker = new SessionTrackerService(initialDailyPpGoal: _settings.Current.DailyPpGoal, appDataFolderName: AppDataFolderName);
         _multiplayerWatcher = new MultiplayerWatcherService();
         _recommender = new MapRecommenderService(_profileService, _mirrorApi);
         _countryRanking = new CountryRankingService();
         AppDomain.CurrentDomain.ProcessExit += (_, _) => _tosuManager.Dispose();
 
-        _library.Configure(_settings.Current.OsuDirectory);
+        _library.Configure(_settings.Current.OsuDirectory, _settings.Current.LazerExecutablePath);
 
         // Windows & native managers
         _overlayWindow = new OverlayWindow();
         _floatingHandle = new FloatingHandleWindow();
         _clipboardToast = new ClipboardToastWindow();
         _liveHudWindow = new LiveHudWindow();
-        _osuTracker = new OsuWindowTracker(Dispatcher);
+        _osuTracker = new OsuWindowTracker(Dispatcher, targetLazer: IsLazerEdition);
         _hotkeyManager = new GlobalHotkeyManager();
         _clipboardWatcher = new ClipboardWatcher();
         _trayManager = new TrayIconManager();
@@ -121,6 +141,7 @@ public partial class App : System.Windows.Application
             recentPlays: _recentPlays,
             telemetry: _telemetry,
             tosuManager: _tosuManager,
+            tosuUpdater: _tosuUpdater,
             sessionTracker: _sessionTracker,
             recommender: _recommender,
             countryRanking: _countryRanking,
@@ -146,7 +167,7 @@ public partial class App : System.Windows.Application
         if (!startMinimized && _settings.Current.StartWithWindows)
         {
             // Keep Windows Startup Run key pointing at the latest executable the user ran manually
-            SettingsService.TryApplyStartupRegistration(true);
+            SettingsService.TryApplyStartupRegistration(true, StartupValueName);
         }
 
         if (startMinimized)
@@ -248,6 +269,7 @@ public partial class App : System.Windows.Application
 
         _telemetry.TelemetryUpdated += data =>
         {
+            _importService.UpdateTelemetryGameplayState(data.GameState == 2);
             _sessionTracker.OnTelemetry(data, _osuTracker.CurrentState.CurrentPlayingTitle);
             _multiplayerWatcher.OnTelemetry(
                 data,
@@ -340,7 +362,7 @@ public partial class App : System.Windows.Application
     {
         _hotkeyManager.TryRegister(s.Hotkey);
         _hotkeyManager.TryRegisterHudToggle(s.LiveHudToggleHotkey);
-        _library.Configure(s.OsuDirectory);
+        _library.Configure(s.OsuDirectory, s.LazerExecutablePath);
         _clipboardWatcher.Enabled = !string.Equals(s.ClipboardMode, "Off", StringComparison.OrdinalIgnoreCase);
         _sessionTracker.UpdateDailyGoal(s.DailyPpGoal);
         _tosuManager.ApplySettings(
@@ -722,7 +744,7 @@ public partial class App : System.Windows.Application
         {
             var dir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "OsuBeatOverlay");
+                AppDataFolderName);
             Directory.CreateDirectory(dir);
             var logPath = Path.Combine(dir, "error.log");
             var entry = $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}] {category}: {ex}{Environment.NewLine}{Environment.NewLine}";
@@ -757,6 +779,7 @@ public partial class App : System.Windows.Application
         _countryRanking.Dispose();
         _telemetry.Dispose();
         _tosuManager.Dispose();
+        _tosuUpdater.Dispose();
         _singleInstanceMutex?.ReleaseMutex();
         _singleInstanceMutex?.Dispose();
 

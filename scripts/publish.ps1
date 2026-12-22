@@ -1,12 +1,21 @@
 param(
-    [switch]$SelfContained
+    [switch]$SelfContained,
+    [switch]$Lazer
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $frontendDir = Join-Path $root 'src\frontend'
-$appProj = Join-Path $root 'src\OsuBeatOverlay.App\OsuBeatOverlay.App.csproj'
-$outDir = if ($SelfContained) { Join-Path $root 'publish\self-contained' } else { Join-Path $root 'publish\lightweight' }
+
+if ($Lazer) {
+    $appProj = Join-Path $root 'src\OsuBeatOverlay.Lazer.App\OsuBeatOverlay.Lazer.App.csproj'
+    $editionLabel = 'OsuBeatOverlay-Lazer'
+    $outDir = if ($SelfContained) { Join-Path $root 'publish\lazer-self-contained' } else { Join-Path $root 'publish\lazer-lightweight' }
+} else {
+    $appProj = Join-Path $root 'src\OsuBeatOverlay.App\OsuBeatOverlay.App.csproj'
+    $editionLabel = 'OsuBeatOverlay (Stable)'
+    $outDir = if ($SelfContained) { Join-Path $root 'publish\self-contained' } else { Join-Path $root 'publish\lightweight' }
+}
 
 Write-Host '==> Building React frontend into App/wwwroot...' -ForegroundColor Cyan
 Push-Location $frontendDir
@@ -20,7 +29,7 @@ try {
 }
 
 $modeLabel = if ($SelfContained) { 'Self-Contained Single-File' } else { 'Lightweight Framework-Dependent' }
-Write-Host "==> Publishing OsuBeatOverlay ($modeLabel)..." -ForegroundColor Cyan
+Write-Host "==> Publishing $editionLabel ($modeLabel)..." -ForegroundColor Cyan
 if (Test-Path $outDir) {
     Remove-Item -Recurse -Force $outDir
 }
@@ -35,11 +44,16 @@ if ($SelfContained) {
         -p:EnableCompressionInSingleFile=true `
         -o $outDir
 } else {
+    $extraArgs = @()
+    if ($Lazer) {
+        $extraArgs += '-p:IncludeNativeLibrariesForSelfExtract=true'
+    }
     dotnet publish $appProj `
         -c Release `
         -r win-x64 `
         --self-contained false `
         -p:PublishSingleFile=true `
+        @extraArgs `
         -o $outDir
 }
 

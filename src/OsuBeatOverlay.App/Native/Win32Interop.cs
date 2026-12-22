@@ -117,6 +117,9 @@ internal static class Win32Interop
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
     [DllImport("user32.dll")]
     public static extern bool IsIconic(IntPtr hWnd);
 
@@ -173,6 +176,13 @@ internal static class Win32Interop
     {
         var sb = new StringBuilder(512);
         var len = GetWindowText(hWnd, sb, sb.Capacity);
+        return len > 0 ? sb.ToString(0, len) : string.Empty;
+    }
+
+    public static string GetWindowClassName(IntPtr hWnd)
+    {
+        var sb = new StringBuilder(256);
+        var len = GetClassName(hWnd, sb, sb.Capacity);
         return len > 0 ? sb.ToString(0, len) : string.Empty;
     }
 

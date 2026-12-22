@@ -37,6 +37,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   maxConcurrentDownloads: 3,
   clipboardMode: 'Toast',
   osuDirectory: '',
+  lazerExecutablePath: '',
   startWithWindows: false,
   audioVolume: 0.45,
   showNsfwByDefault: false,
@@ -739,6 +740,7 @@ export const App: React.FC = () => {
           isPlayingPreview={audio.activeTrack?.id === inspectItem.id && audio.isPlaying}
           username={profileBundle?.profile?.username || settings.osuUsername || detectedUsername}
           defaultCountryCode={profileBundle?.profile?.countryCode || status.detectedCountryCode || 'VN'}
+          isLazerEdition={status.edition === 'lazer'}
           onTogglePreview={audio.toggleTrack}
           onDownload={handleDownload}
           onSearchTag={(tag) => setSearchInput(tag)}

@@ -1,10 +1,11 @@
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
+using OsuBeatOverlay.Core.Models;
 
 namespace OsuBeatOverlay.Core.Services;
 
-public sealed partial class LocalLibraryService : IDisposable
+public sealed partial class LocalLibraryService : ILocalLibraryService
 {
     [GeneratedRegex(@"^(\d+)(?:\s|$|\.)")]
     private static partial Regex LeadingBeatmapsetIdRegex();
@@ -30,6 +31,7 @@ public sealed partial class LocalLibraryService : IDisposable
 
     public event Action<int>? LibraryChanged;
 
+    public bool IsLazerEdition => false;
     public string ResolvedOsuDirectory => _resolvedOsuDir;
     public string ResolvedSongsDirectory => _resolvedSongsDir;
     public int OwnedCount => _ownedSetIds.Count;
@@ -49,7 +51,7 @@ public sealed partial class LocalLibraryService : IDisposable
         }
     }
 
-    public void Configure(string? configuredOsuDir)
+    public void Configure(string? configuredOsuDir, string? configuredExecutablePath = null)
     {
         _configuredOsuDir = configuredOsuDir?.Trim() ?? string.Empty;
         RefreshPathsAndScan();
@@ -398,6 +400,16 @@ public sealed partial class LocalLibraryService : IDisposable
 
         return false;
     }
+
+    public List<LocalRecentPlayItem> ReadRecentLocalScores(int limit = 30) =>
+        LocalRecentPlaysService.ReadRecentLocalScores(_resolvedOsuDir, limit);
+
+    public LocalRecentPlayItem? FindBestLocalScoreForBeatmap(
+        long beatmapId,
+        string? beatmapChecksum,
+        int modeInt,
+        string? preferredUsername = null) =>
+        LocalRecentPlaysService.FindBestLocalScoreForBeatmap(_resolvedOsuDir, beatmapId, beatmapChecksum, modeInt, preferredUsername);
 
     public void Dispose()
     {

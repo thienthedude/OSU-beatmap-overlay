@@ -20,14 +20,25 @@ public sealed class TrayIconManager : IDisposable
     public event Action? RescanSongsRequested;
     public event Action? ExitRequested;
 
+#if OSU_LAZER
+    private const string ProductDisplayName = "OsuBeatOverlay Lazer";
+#else
+    private const string ProductDisplayName = "OsuBeatOverlay";
+#endif
+
     public TrayIconManager()
     {
         _generatedIcon = CreateOsuOverlayIcon();
 
-        _openOverlayItem = new ToolStripMenuItem("Mở OsuBeatOverlay") { Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
+        _openOverlayItem = new ToolStripMenuItem($"Mở {ProductDisplayName}") { Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
         _standaloneItem = new ToolStripMenuItem("Mở chế độ cửa sổ độc lập");
+#if OSU_LAZER
+        _openSongsItem = new ToolStripMenuItem("Mở thư mục dữ liệu osu!lazer");
+        _rescanSongsItem = new ToolStripMenuItem("Quét lại thư viện client.realm");
+#else
         _openSongsItem = new ToolStripMenuItem("Mở thư mục Songs/");
         _rescanSongsItem = new ToolStripMenuItem("Quét lại thư mục Songs/");
+#endif
         _exitItem = new ToolStripMenuItem("Thoát");
 
         _openOverlayItem.Click += (_, _) => OpenOverlayRequested?.Invoke();
@@ -48,7 +59,7 @@ public sealed class TrayIconManager : IDisposable
         _notifyIcon = new NotifyIcon
         {
             Icon = _generatedIcon,
-            Text = "OsuBeatOverlay — Bấm phím tắt trong osu! để tải map",
+            Text = $"{ProductDisplayName} — Bấm phím tắt trong osu! để tải map",
             Visible = true,
             ContextMenuStrip = menu,
         };
@@ -60,13 +71,16 @@ public sealed class TrayIconManager : IDisposable
         var isEn = string.Equals(language, "en", StringComparison.OrdinalIgnoreCase);
         _openOverlayItem.Text = isEn ? $"Open Overlay ({hotkey})" : $"Mở Overlay ({hotkey})";
         _standaloneItem.Text = isEn ? "Open Standalone Window" : "Mở chế độ cửa sổ độc lập";
+#if OSU_LAZER
+        _openSongsItem.Text = isEn ? "Open osu!lazer Data Folder" : "Mở thư mục dữ liệu osu!lazer";
+        _rescanSongsItem.Text = isEn ? "Rescan client.realm Library" : "Quét lại thư viện client.realm";
+#else
         _openSongsItem.Text = isEn ? "Open Songs/ Folder" : "Mở thư mục Songs/";
         _rescanSongsItem.Text = isEn ? "Rescan Songs/ Library" : "Quét lại thư mục Songs/";
+#endif
         _exitItem.Text = isEn ? "Exit" : "Thoát";
 
-        var tip = isEn
-            ? $"OsuBeatOverlay ({hotkey})"
-            : $"OsuBeatOverlay ({hotkey})";
+        var tip = $"{ProductDisplayName} ({hotkey})";
         _notifyIcon.Text = tip.Length > 63 ? tip[..63] : tip;
     }
 
@@ -75,7 +89,7 @@ public sealed class TrayIconManager : IDisposable
         var isEn = string.Equals(language, "en", StringComparison.OrdinalIgnoreCase);
         _notifyIcon.ShowBalloonTip(
             3500,
-            "OsuBeatOverlay",
+            ProductDisplayName,
             isEn
                 ? $"Running in System Tray. Press {hotkey} inside osu! to open the beatmap downloader."
                 : $"Đang chạy ngầm dưới System Tray. Bấm {hotkey} trong osu! để mở bảng tải map.",
@@ -89,8 +103,12 @@ public sealed class TrayIconManager : IDisposable
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(Color.Transparent);
 
-        // Iconic osu! pink circle with white ring and download arrow
+        // Iconic osu! pink circle (Stable) or Lazer magenta-cyan circle (Lazer) with white ring and download arrow
+#if OSU_LAZER
+        using (var bgBrush = new LinearGradientBrush(new Rectangle(1, 1, 30, 30), Color.FromArgb(244, 114, 182), Color.FromArgb(56, 189, 248), 45f))
+#else
         using (var bgBrush = new LinearGradientBrush(new Rectangle(1, 1, 30, 30), Color.FromArgb(255, 102, 171), Color.FromArgb(215, 62, 140), 45f))
+#endif
         {
             g.FillEllipse(bgBrush, 2, 2, 28, 28);
         }

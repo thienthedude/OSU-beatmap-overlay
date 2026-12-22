@@ -46,7 +46,8 @@ public sealed class CountryRankingService : IDisposable
         BeatmapCountryRankingRequest request,
         string osuDirectory,
         LiveGameplayTelemetry? telemetry = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        ILocalLibraryService? library = null)
     {
         var normalizedMode = OsuProfileService.NormalizeModeOrNull(request.Mode) ?? "osu";
         var modeInt = ModeStringToInt(normalizedMode);
@@ -83,9 +84,19 @@ public sealed class CountryRankingService : IDisposable
             fetchError = $"Không thể tải BXH từ osu.ppy.sh: {ex.Message}";
         }
 
-        // Lookup user's own local PB from osu! scores.db (non-blocking)
+        // Lookup user's own local PB from osu! scores.db (Stable) or client.realm (Lazer)
         LocalRecentPlayItem? localPb = null;
-        if (!string.IsNullOrWhiteSpace(osuDirectory))
+        if (library is not null)
+        {
+            localPb = await Task.Run(
+                () => library.FindBestLocalScoreForBeatmap(
+                    request.BeatmapId,
+                    request.BeatmapChecksum,
+                    modeInt,
+                    username),
+                ct);
+        }
+        else if (!string.IsNullOrWhiteSpace(osuDirectory))
         {
             localPb = await Task.Run(
                 () => LocalRecentPlaysService.FindBestLocalScoreForBeatmap(

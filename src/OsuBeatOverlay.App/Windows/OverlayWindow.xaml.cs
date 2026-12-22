@@ -84,9 +84,14 @@ public partial class OverlayWindow : Window
         {
             Environment.SetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "0");
 
+#if OSU_LAZER
+            const string appLocalFolder = "OsuBeatOverlay-Lazer";
+#else
+            const string appLocalFolder = "OsuBeatOverlay";
+#endif
             var userDataDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "OsuBeatOverlay",
+                appLocalFolder,
                 "WebView2");
             Directory.CreateDirectory(userDataDir);
 

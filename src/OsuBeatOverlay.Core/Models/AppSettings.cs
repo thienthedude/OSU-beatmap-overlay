@@ -13,6 +13,7 @@ public sealed class AppSettings
     public int MaxConcurrentDownloads { get; set; } = 3;
     public string ClipboardMode { get; set; } = "Toast"; // "Toast" | "AutoDownload" | "Off"
     public string OsuDirectory { get; set; } = string.Empty;
+    public string LazerExecutablePath { get; set; } = string.Empty;
     public bool StartWithWindows { get; set; } = false;
     public double AudioVolume { get; set; } = 0.45;
     public bool ShowNsfwByDefault { get; set; } = false;
@@ -57,6 +58,7 @@ public sealed class AppSettings
         MaxConcurrentDownloads = Math.Clamp(MaxConcurrentDownloads, 1, 5),
         ClipboardMode = ClipboardMode is "AutoDownload" or "Off" ? ClipboardMode : "Toast",
         OsuDirectory = OsuDirectory?.Trim() ?? string.Empty,
+        LazerExecutablePath = LazerExecutablePath?.Trim() ?? string.Empty,
         StartWithWindows = StartWithWindows,
         AudioVolume = Math.Clamp(AudioVolume, 0.0, 1.0),
         ShowNsfwByDefault = ShowNsfwByDefault,

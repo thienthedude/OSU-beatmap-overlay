@@ -67,6 +67,7 @@ interface CountryRankingPanelProps {
   beatmapChecksum?: string;
   mode: string;
   defaultCountryCode?: string;
+  defaultClassicOnly?: boolean;
   username?: string;
   compact?: boolean;
 }
@@ -78,6 +79,7 @@ export const CountryRankingPanel: React.FC<CountryRankingPanelProps> = ({
   beatmapChecksum = '',
   mode,
   defaultCountryCode,
+  defaultClassicOnly = true,
   username,
   compact = false,
 }) => {
@@ -86,9 +88,13 @@ export const CountryRankingPanel: React.FC<CountryRankingPanelProps> = ({
 
   const [countryCode, setCountryCode] = useState<string>(initialCountry);
   const [scope, setScope] = useState<'country' | 'global'>('country');
-  const [classicOnly, setClassicOnly] = useState<boolean>(true);
+  const [classicOnly, setClassicOnly] = useState<boolean>(defaultClassicOnly);
   const [result, setResult] = useState<BeatmapCountryRankingResult | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    setClassicOnly(defaultClassicOnly);
+  }, [defaultClassicOnly]);
 
   useEffect(() => {
     if (defaultCountryCode && defaultCountryCode.length === 2) {

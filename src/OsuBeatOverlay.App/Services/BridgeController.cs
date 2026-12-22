@@ -18,13 +18,14 @@ public sealed class BridgeController
 
     private readonly SettingsService _settings;
     private readonly MirrorApiService _mirrorApi;
-    private readonly LocalLibraryService _library;
+    private readonly ILocalLibraryService _library;
     private readonly DownloadManagerService _downloads;
     private readonly OsuImportService _importService;
     private readonly OsuProfileService _profileService;
     private readonly LocalRecentPlaysService _recentPlays;
     private readonly LiveTelemetryService _telemetry;
     private readonly TosuProcessManager _tosuManager;
+    private readonly TosuUpdaterService _tosuUpdater;
     private readonly SessionTrackerService _sessionTracker;
     private readonly MapRecommenderService _recommender;
     private readonly CountryRankingService _countryRanking;
@@ -51,13 +52,14 @@ public sealed class BridgeController
     public BridgeController(
         SettingsService settings,
         MirrorApiService mirrorApi,
-        LocalLibraryService library,
+        ILocalLibraryService library,
         DownloadManagerService downloads,
         OsuImportService importService,
         OsuProfileService profileService,
         LocalRecentPlaysService recentPlays,
         LiveTelemetryService telemetry,
         TosuProcessManager tosuManager,
+        TosuUpdaterService tosuUpdater,
         SessionTrackerService sessionTracker,
         MapRecommenderService recommender,
         CountryRankingService countryRanking,
@@ -84,6 +86,7 @@ public sealed class BridgeController
         _recentPlays = recentPlays;
         _telemetry = telemetry;
         _tosuManager = tosuManager;
+        _tosuUpdater = tosuUpdater;
         _sessionTracker = sessionTracker;
         _recommender = recommender;
         _countryRanking = countryRanking;
@@ -139,9 +142,12 @@ public sealed class BridgeController
                 "settings.update" => HandleUpdateSettings(req.Params),
                 "library.rescan" => HandleRescanLibrary(),
                 "library.browseOsuFolder" => HandleBrowseOsuFolder(),
+                "library.browseLazerExecutable" => HandleBrowseLazerExecutable(),
                 "library.openSongsFolder" => HandleOpenSongsFolder(),
                 "tosu.browseExecutable" => HandleBrowseTosuExecutable(),
                 "tosu.restart" => HandleRestartTosu(),
+                "tosu.checkUpdate" => await HandleCheckTosuUpdateAsync(),
+                "tosu.installUpdate" => await HandleInstallTosuUpdateAsync(),
                 "hud.setDragUnlock" => HandleSetHudDragUnlock(req.Params),
                 "hud.toggleQuickVisibility" => HandleToggleHudQuickVisibility(),
                 "overlay.close" => HandleCloseOverlay(),
@@ -177,6 +183,9 @@ public sealed class BridgeController
         var osu = _getOsuState();
         return new HostStatusPayload
         {
+            Edition = _library.IsLazerEdition ? "lazer" : "stable",
+            ResolvedLazerExecutablePath = _library.IsLazerEdition ? (_library.GetOsuExecutablePath() ?? string.Empty) : string.Empty,
+            TosuVersion = _tosuManager.DetectedTosuVersion,
             OsuRunning = osu.IsRunning,
             OsuPlayingMap = osu.IsPlayingMap,
             CurrentPlayingTitle = osu.CurrentPlayingTitle,
@@ -252,7 +261,7 @@ public sealed class BridgeController
             : (settings.ProfileMode == "auto" ? null : settings.ProfileMode);
 
         var localScoresTask = Task.Run(
-            () => LocalRecentPlaysService.ReadRecentLocalScores(_library.ResolvedOsuDirectory, 30),
+            () => _library.ReadRecentLocalScores(30),
             ct);
 
         var onlineTask = !string.IsNullOrWhiteSpace(effectiveUser)
@@ -282,7 +291,7 @@ public sealed class BridgeController
     private async Task<object> HandleGetLocalRecentAsync()
     {
         var localScores = await Task.Run(
-            () => LocalRecentPlaysService.ReadRecentLocalScores(_library.ResolvedOsuDirectory, 30));
+            () => _library.ReadRecentLocalScores(30));
 
         return new
         {
@@ -374,7 +383,8 @@ public sealed class BridgeController
             req,
             _library.ResolvedOsuDirectory,
             latest,
-            ct);
+            ct,
+            _library);
     }
 
     private async Task<RecommendationResult> HandleGetRecommendationsAsync(JsonElement? payload)
@@ -525,7 +535,9 @@ public sealed class BridgeController
         {
             using var dialog = new FolderBrowserDialog
             {
-                Description = "Chọn thư mục cài đặt osu! (chứa osu!.exe hoặc Songs/)",
+                Description = _library.IsLazerEdition
+                    ? "Chọn thư mục dữ liệu osu!lazer (chứa client.realm, mặc định %APPDATA%\\osu)"
+                    : "Chọn thư mục cài đặt osu! (chứa osu!.exe hoặc Songs/)",
                 UseDescriptionForTitle = true,
                 SelectedPath = Directory.Exists(_library.ResolvedOsuDirectory) ? _library.ResolvedOsuDirectory : string.Empty,
             };
@@ -551,6 +563,84 @@ public sealed class BridgeController
         {
             _setDialogOpenAction(false);
         }
+    }
+
+    private object HandleBrowseLazerExecutable()
+    {
+        _setDialogOpenAction(true);
+        try
+        {
+            using var dialog = new OpenFileDialog
+            {
+                Title = "Chọn file osu!.exe của osu!lazer",
+                Filter = "osu!.exe|osu!.exe|Executable (*.exe)|*.exe",
+                CheckFileExists = true,
+            };
+
+            var existingExe = _library.GetOsuExecutablePath();
+            if (!string.IsNullOrWhiteSpace(existingExe))
+            {
+                var dir = Path.GetDirectoryName(existingExe);
+                if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
+                    dialog.InitialDirectory = dir;
+            }
+
+            if (dialog.ShowDialog() == DialogResult.OK && !string.IsNullOrWhiteSpace(dialog.FileName))
+            {
+                var updated = _settings.Current;
+                updated.LazerExecutablePath = dialog.FileName;
+                var saved = _settings.Update(updated, applyStartupRegistry: false);
+                _applyHostSettingsAction(saved);
+                return new
+                {
+                    selected = dialog.FileName,
+                    settings = saved,
+                    status = BuildStatusPayload(),
+                };
+            }
+
+            return new { selected = (string?)null };
+        }
+        finally
+        {
+            _setDialogOpenAction(false);
+        }
+    }
+
+    private async Task<TosuReleaseInfo> HandleCheckTosuUpdateAsync()
+    {
+        return await _tosuUpdater.CheckLatestReleaseAsync(_tosuManager.DetectedTosuVersion);
+    }
+
+    private async Task<object> HandleInstallTosuUpdateAsync()
+    {
+        var stagingDir = _tosuManager.ManagedTosuStagingDirectory;
+        var installResult = await _tosuUpdater.DownloadAndInstallLatestAsync(
+            stagingDir,
+            _tosuManager.DetectedTosuVersion,
+            () => _tosuManager.StopManaged());
+
+        if (installResult.Success && !string.IsNullOrWhiteSpace(installResult.InstalledExePath))
+        {
+            var updated = _settings.Current;
+            updated.TosuExecutablePath = installResult.InstalledExePath;
+            var saved = _settings.Update(updated, applyStartupRegistry: false);
+            _applyHostSettingsAction(saved);
+            _tosuManager.Restart(saved.TosuExecutablePath, saved.TelemetryEndpoint, saved.TosuIngameOverlayEnabled, saved);
+            _telemetry.ForceReconnect();
+            return new
+            {
+                result = installResult,
+                settings = saved,
+                status = BuildStatusPayload(),
+            };
+        }
+
+        return new
+        {
+            result = installResult,
+            status = BuildStatusPayload(),
+        };
     }
 
     private object HandleBrowseTosuExecutable()
