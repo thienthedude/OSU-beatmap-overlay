@@ -1468,6 +1468,66 @@ public sealed class CoreServiceTests
         Assert.False(TosuUpdaterService.IsNewerVersion("v4.27.0", "v4.29.1"));
     }
 
+    [Fact]
+    public void OsuLaunchAutomationService_BuildsValidEvent4688TaskXmlAndPowerShellScripts()
+    {
+        var xml = OsuLaunchAutomationService.BuildTaskSchedulerXml(
+            @"C:\Tools\OsuBeatOverlay\OsuBeatOverlay.exe",
+            @"C:\Users\O'Brien\AppData\Local\osu!\osu!.exe",
+            @"MYPC\Player");
+
+        var doc = System.Xml.Linq.XDocument.Parse(xml);
+        System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+
+        var sub = doc.Descendants(ns + "Subscription").Single().Value;
+        Assert.Contains("EventID=4688", sub);
+        Assert.Contains("Microsoft-Windows-Security-Auditing", sub);
+        Assert.Contains("NewProcessName", sub);
+        Assert.Contains("osu!.exe", sub);
+
+        Assert.Equal("InteractiveToken", doc.Descendants(ns + "LogonType").Single().Value);
+        Assert.Equal("LeastPrivilege", doc.Descendants(ns + "RunLevel").Single().Value);
+        Assert.Equal("IgnoreNew", doc.Descendants(ns + "MultipleInstancesPolicy").Single().Value);
+        Assert.Equal("PT0S", doc.Descendants(ns + "ExecutionTimeLimit").Single().Value);
+        Assert.Equal("false", doc.Descendants(ns + "DisallowStartIfOnBatteries").Single().Value);
+        Assert.Equal("--minimized --auto-exit", doc.Descendants(ns + "Arguments").Single().Value);
+
+        var enableScript = OsuLaunchAutomationService.BuildEnableTaskPowerShellScript(
+            @"\OsuBeatOverlay_AutoLaunch_Stable",
+            @"C:\Users\Test\auto-launch-task.xml");
+        Assert.Contains(OsuLaunchAutomationService.ProcessCreationSubcategoryGuid, enableScript);
+        Assert.Contains("schtasks.exe", enableScript);
+    }
+
+    [Fact]
+    public void OsuLaunchAutomationService_CreatesAndRemovesDesktopShortcut()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "OsuShortcutTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        var fakeOverlay = Path.Combine(tempDir, "OsuBeatOverlay.exe");
+        var fakeOsu = Path.Combine(tempDir, "osu!.exe");
+        File.WriteAllText(fakeOverlay, "stub");
+        File.WriteAllText(fakeOsu, "stub");
+
+        try
+        {
+            var svc = new OsuLaunchAutomationService(isLazerEdition: false, desktopDirOverride: tempDir);
+            var createRes = svc.CreateDesktopShortcut(fakeOsu, overlayExeOverride: fakeOverlay);
+            Assert.True(createRes.Success, createRes.Message);
+            Assert.True(createRes.Status.LaunchShortcutExists);
+            Assert.True(File.Exists(svc.DesktopShortcutPath));
+
+            var removeRes = svc.RemoveDesktopShortcut(fakeOsu);
+            Assert.True(removeRes.Success);
+            Assert.False(removeRes.Status.LaunchShortcutExists);
+            Assert.False(File.Exists(svc.DesktopShortcutPath));
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
     private sealed class FakeLauncher : IOsuImportLauncher
     {
         public List<string> Launched { get; } = [];

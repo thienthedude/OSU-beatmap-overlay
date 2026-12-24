@@ -43,6 +43,7 @@ public partial class App : System.Windows.Application
     private LiveTelemetryService _telemetry = null!;
     private TosuProcessManager _tosuManager = null!;
     private TosuUpdaterService _tosuUpdater = null!;
+    private OsuLaunchAutomationService _launchAutomation = null!;
     private SessionTrackerService _sessionTracker = null!;
     private MultiplayerWatcherService _multiplayerWatcher = null!;
     private MapRecommenderService _recommender = null!;
@@ -62,6 +63,10 @@ public partial class App : System.Windows.Application
     private long _lastReportedBeatmapId;
     private string _lastReportedCountryCode = string.Empty;
     private bool _wasOsuRunning;
+    private bool _everSawOsuRunning;
+    private bool _autoExitSessionRequested;
+    private System.Windows.Threading.DispatcherTimer? _autoExitTimer;
+    private System.Windows.Threading.DispatcherTimer? _tosuIdleStopTimer;
     private bool _wasOsuForegroundVisible;
     private bool _liveHudQuickHidden;
     private int _hudRefreshQueued;
@@ -78,24 +83,38 @@ public partial class App : System.Windows.Application
                 LogDiagnosticError("UnhandledException", ex);
         };
 
+        var launchOsuArg = e.Args.Any(a => a.Equals("--launch-osu", StringComparison.OrdinalIgnoreCase));
+        var autoExitArg = e.Args.Any(a => a.Equals("--auto-exit", StringComparison.OrdinalIgnoreCase));
+        var startMinimized = launchOsuArg || autoExitArg ||
+            e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
+
         _singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out var isNewInstance);
         if (!isNewInstance)
         {
-            // Signal the already-running tray instance to pop open the overlay instead of exiting silently!
-            try
+            if (launchOsuArg)
             {
-                using var wakeEvt = EventWaitHandle.OpenExisting(ActivateEventName);
-                wakeEvt.Set();
+                // Overlay is already running in tray — just launch osu! cleanly without popping up an empty overlay window.
+                LaunchOsuForSecondaryShortcutInvocation();
             }
-            catch
+            else if (!startMinimized)
             {
-                // Existing instance may still be initializing
+                // Signal the already-running tray instance to pop open the overlay instead of exiting silently!
+                try
+                {
+                    using var wakeEvt = EventWaitHandle.OpenExisting(ActivateEventName);
+                    wakeEvt.Set();
+                }
+                catch
+                {
+                    // Existing instance may still be initializing
+                }
             }
 
             Shutdown();
             return;
         }
 
+        _autoExitSessionRequested = launchOsuArg || autoExitArg;
         StartSingleInstanceActivationListener();
 
         // Core services (edition-isolated AppData folder & library backend)
@@ -113,6 +132,7 @@ public partial class App : System.Windows.Application
         _telemetry = new LiveTelemetryService();
         _tosuManager = new TosuProcessManager(appDataFolderName: AppDataFolderName);
         _tosuUpdater = new TosuUpdaterService();
+        _launchAutomation = new OsuLaunchAutomationService(IsLazerEdition, AppDataFolderName);
         _sessionTracker = new SessionTrackerService(initialDailyPpGoal: _settings.Current.DailyPpGoal, appDataFolderName: AppDataFolderName);
         _multiplayerWatcher = new MultiplayerWatcherService();
         _recommender = new MapRecommenderService(_profileService, _mirrorApi);
@@ -142,11 +162,13 @@ public partial class App : System.Windows.Application
             telemetry: _telemetry,
             tosuManager: _tosuManager,
             tosuUpdater: _tosuUpdater,
+            launchAutomation: _launchAutomation,
             sessionTracker: _sessionTracker,
             recommender: _recommender,
             countryRanking: _countryRanking,
             getOsuState: () => _osuTracker.CurrentState,
             getStandaloneMode: () => _overlayWindow.IsStandaloneMode,
+            getAutoExitActiveForSession: () => _autoExitSessionRequested || _settings.Current.AutoExitWithOsu,
             getHotkeyError: () => _hotkeyManager.LastError,
             getHudHotkeyError: () => _hotkeyManager.HudLastError,
             getHudQuickHidden: () => _liveHudQuickHidden,
@@ -160,10 +182,19 @@ public partial class App : System.Windows.Application
             postJsonToWebView: (json, skipIfHidden) => _overlayWindow.PostJsonMessage(json, skipIfHidden));
 
         WireEvents();
-        ApplyHostSettings(_settings.Current);
         _osuTracker.Start();
+        if (_osuTracker.CurrentState.IsRunning)
+        {
+            _everSawOsuRunning = true;
+            _wasOsuRunning = true;
+        }
+        ApplyHostSettings(_settings.Current);
 
-        var startMinimized = e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
+        if (launchOsuArg && !_osuTracker.CurrentState.IsRunning)
+        {
+            OsuLaunchAutomationService.LaunchOsuProcess(_library.GetOsuExecutablePath());
+        }
+
         if (!startMinimized && _settings.Current.StartWithWindows)
         {
             // Keep Windows Startup Run key pointing at the latest executable the user ran manually
@@ -172,7 +203,10 @@ public partial class App : System.Windows.Application
 
         if (startMinimized)
         {
-            _trayManager.ShowStartupBalloon(_settings.Current.Language, _settings.Current.Hotkey);
+            if (!launchOsuArg && !autoExitArg)
+            {
+                _trayManager.ShowStartupBalloon(_settings.Current.Language, _settings.Current.Hotkey);
+            }
             return;
         }
 
@@ -249,11 +283,20 @@ public partial class App : System.Windows.Application
             RefreshFloatingHandle();
             RefreshLiveHud();
 
-            // When osu! starts up (especially after a Windows reboot where OsuBeatOverlay started early via --minimized),
+            // When osu! starts up (especially after a Windows reboot or Task Scheduler launch),
             // retry any failed boot-time hotkey registration and ensure managed tosu is running!
-            if (state.IsRunning && !_wasOsuRunning)
+            if (state.IsRunning)
             {
-                EnsureRuntimeServicesHealthyForOsu();
+                _everSawOsuRunning = true;
+                CancelPendingIdleTimers();
+                if (!_wasOsuRunning)
+                {
+                    EnsureRuntimeServicesHealthyForOsu();
+                }
+            }
+            else if (_wasOsuRunning)
+            {
+                HandleOsuClosedTransition();
             }
             _wasOsuRunning = state.IsRunning;
 
@@ -365,13 +408,15 @@ public partial class App : System.Windows.Application
         _library.Configure(s.OsuDirectory, s.LazerExecutablePath);
         _clipboardWatcher.Enabled = !string.Equals(s.ClipboardMode, "Off", StringComparison.OrdinalIgnoreCase);
         _sessionTracker.UpdateDailyGoal(s.DailyPpGoal);
+        var allowStartTosu = !s.OnlyRunTosuWithOsu || _osuTracker.CurrentState.IsRunning;
         _tosuManager.ApplySettings(
             s.LiveHudEnabled,
             s.AutoManageTosu,
             s.TosuExecutablePath,
             s.TelemetryEndpoint,
             s.TosuIngameOverlayEnabled,
-            s);
+            s,
+            allowStartProcess: allowStartTosu);
         _telemetry.Configure(s.LiveHudEnabled, s.TelemetryEndpoint);
         _trayManager.UpdateLanguage(s.Language, s.Hotkey);
         RefreshFloatingHandle();
@@ -756,9 +801,90 @@ public partial class App : System.Windows.Application
         }
     }
 
+    private void CancelPendingIdleTimers()
+    {
+        if (_autoExitTimer is not null)
+        {
+            _autoExitTimer.Stop();
+            _autoExitTimer = null;
+        }
+        if (_tosuIdleStopTimer is not null)
+        {
+            _tosuIdleStopTimer.Stop();
+            _tosuIdleStopTimer = null;
+        }
+    }
+
+    private void HandleOsuClosedTransition()
+    {
+        if (_isShuttingDown)
+            return;
+
+        // Grace period (5s) before stopping tosu so osu! updater/renderer restarts don't flicker tosu
+        if (_settings.Current.OnlyRunTosuWithOsu && _tosuManager.IsManagedRunning)
+        {
+            _tosuIdleStopTimer?.Stop();
+            _tosuIdleStopTimer = new System.Windows.Threading.DispatcherTimer(
+                TimeSpan.FromSeconds(5),
+                System.Windows.Threading.DispatcherPriority.Background,
+                (_, _) =>
+                {
+                    _tosuIdleStopTimer?.Stop();
+                    _tosuIdleStopTimer = null;
+                    if (!_isShuttingDown && !_osuTracker.CurrentState.IsRunning && _settings.Current.OnlyRunTosuWithOsu)
+                    {
+                        _tosuManager.StopManaged();
+                        _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
+                    }
+                },
+                Dispatcher);
+            _tosuIdleStopTimer.Start();
+        }
+
+        // Grace period (6s) before exiting overlay automatically when launched via Shortcut/Task Scheduler or AutoExitWithOsu
+        if ((_autoExitSessionRequested || _settings.Current.AutoExitWithOsu) && _everSawOsuRunning)
+        {
+            _autoExitTimer?.Stop();
+            _autoExitTimer = new System.Windows.Threading.DispatcherTimer(
+                TimeSpan.FromSeconds(6),
+                System.Windows.Threading.DispatcherPriority.Background,
+                (_, _) =>
+                {
+                    _autoExitTimer?.Stop();
+                    _autoExitTimer = null;
+                    if (!_isShuttingDown && !_osuTracker.CurrentState.IsRunning && !_overlayWindow.IsStandaloneMode)
+                    {
+                        ShutdownApp();
+                    }
+                },
+                Dispatcher);
+            _autoExitTimer.Start();
+        }
+    }
+
+    private static void LaunchOsuForSecondaryShortcutInvocation()
+    {
+        try
+        {
+            var settings = new SettingsService(appDataFolderName: AppDataFolderName, startupValueName: StartupValueName);
+#if OSU_LAZER
+            using ILocalLibraryService lib = new LazerRealmLibraryService();
+#else
+            using ILocalLibraryService lib = new LocalLibraryService();
+#endif
+            lib.Configure(settings.Current.OsuDirectory, settings.Current.LazerExecutablePath);
+            OsuLaunchAutomationService.LaunchOsuProcess(lib.GetOsuExecutablePath());
+        }
+        catch
+        {
+            // Ignore secondary launch errors
+        }
+    }
+
     private void ShutdownApp()
     {
         _isShuttingDown = true;
+        CancelPendingIdleTimers();
         try { _activateEvent?.Set(); } catch { }
         _activateEvent?.Dispose();
 

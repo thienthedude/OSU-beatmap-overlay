@@ -277,7 +277,8 @@ public sealed partial class TosuProcessManager : IDisposable
         string? configuredTosuPath,
         string telemetryEndpoint,
         bool enableIngameOverlay = false,
-        AppSettings? hudSettings = null)
+        AppSettings? hudSettings = null,
+        bool allowStartProcess = true)
     {
         lock (_lock)
         {
@@ -297,6 +298,13 @@ public sealed partial class TosuProcessManager : IDisposable
             {
                 StopManagedLocked();
                 _lastError = "Không tìm thấy tosu.exe (chọn đường dẫn trong Cài đặt hoặc đặt vào tools/tosu/tosu.exe).";
+                StateChanged?.Invoke();
+                return;
+            }
+
+            if (!allowStartProcess)
+            {
+                StopManagedLocked();
                 StateChanged?.Invoke();
                 return;
             }

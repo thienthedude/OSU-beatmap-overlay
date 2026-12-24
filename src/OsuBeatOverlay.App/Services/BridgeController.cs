@@ -26,12 +26,14 @@ public sealed class BridgeController
     private readonly LiveTelemetryService _telemetry;
     private readonly TosuProcessManager _tosuManager;
     private readonly TosuUpdaterService _tosuUpdater;
+    private readonly OsuLaunchAutomationService _launchAutomation;
     private readonly SessionTrackerService _sessionTracker;
     private readonly MapRecommenderService _recommender;
     private readonly CountryRankingService _countryRanking;
 
     private readonly Func<OsuWindowState> _getOsuState;
     private readonly Func<bool> _getStandaloneMode;
+    private readonly Func<bool> _getAutoExitActiveForSession;
     private readonly Func<string> _getHotkeyError;
     private readonly Func<string> _getHudHotkeyError;
     private readonly Func<bool> _getHudQuickHidden;
@@ -60,11 +62,13 @@ public sealed class BridgeController
         LiveTelemetryService telemetry,
         TosuProcessManager tosuManager,
         TosuUpdaterService tosuUpdater,
+        OsuLaunchAutomationService launchAutomation,
         SessionTrackerService sessionTracker,
         MapRecommenderService recommender,
         CountryRankingService countryRanking,
         Func<OsuWindowState> getOsuState,
         Func<bool> getStandaloneMode,
+        Func<bool> getAutoExitActiveForSession,
         Func<string> getHotkeyError,
         Func<string> getHudHotkeyError,
         Func<bool> getHudQuickHidden,
@@ -87,11 +91,13 @@ public sealed class BridgeController
         _telemetry = telemetry;
         _tosuManager = tosuManager;
         _tosuUpdater = tosuUpdater;
+        _launchAutomation = launchAutomation;
         _sessionTracker = sessionTracker;
         _recommender = recommender;
         _countryRanking = countryRanking;
         _getOsuState = getOsuState;
         _getStandaloneMode = getStandaloneMode;
+        _getAutoExitActiveForSession = getAutoExitActiveForSession;
         _getHotkeyError = getHotkeyError;
         _getHudHotkeyError = getHudHotkeyError;
         _getHudQuickHidden = getHudQuickHidden;
@@ -148,6 +154,10 @@ public sealed class BridgeController
                 "tosu.restart" => HandleRestartTosu(),
                 "tosu.checkUpdate" => await HandleCheckTosuUpdateAsync(),
                 "tosu.installUpdate" => await HandleInstallTosuUpdateAsync(),
+                "launch.getStatus" => HandleGetLaunchStatus(),
+                "launch.createShortcut" => HandleCreateLaunchShortcut(req.Params),
+                "launch.removeShortcut" => HandleRemoveLaunchShortcut(),
+                "launch.setTaskTrigger" => await HandleSetLaunchTaskTriggerAsync(req.Params),
                 "hud.setDragUnlock" => HandleSetHudDragUnlock(req.Params),
                 "hud.toggleQuickVisibility" => HandleToggleHudQuickVisibility(),
                 "overlay.close" => HandleCloseOverlay(),
@@ -181,10 +191,28 @@ public sealed class BridgeController
     public HostStatusPayload BuildStatusPayload()
     {
         var osu = _getOsuState();
+        var resolvedOsuExe = _library.GetOsuExecutablePath() ?? string.Empty;
+        var launchStatus = _launchAutomation.GetStatus(resolvedOsuExe);
+        var tosuRunning = _tosuManager.IsAnyTosuRunning();
+        var s = _settings.Current;
+        var tosuWaitingForOsu = s.LiveHudEnabled &&
+            s.AutoManageTosu &&
+            s.OnlyRunTosuWithOsu &&
+            !osu.IsRunning &&
+            !tosuRunning &&
+            !string.IsNullOrWhiteSpace(_tosuManager.ResolvedTosuPath);
+
         return new HostStatusPayload
         {
             Edition = _library.IsLazerEdition ? "lazer" : "stable",
-            ResolvedLazerExecutablePath = _library.IsLazerEdition ? (_library.GetOsuExecutablePath() ?? string.Empty) : string.Empty,
+            ResolvedLazerExecutablePath = _library.IsLazerEdition ? resolvedOsuExe : string.Empty,
+            ResolvedOsuExecutablePath = launchStatus.ResolvedOsuExecutablePath,
+            LaunchShortcutExists = launchStatus.LaunchShortcutExists,
+            LaunchShortcutPath = launchStatus.LaunchShortcutPath,
+            TaskTriggerInstalled = launchStatus.TaskTriggerInstalled,
+            TaskTriggerName = launchStatus.TaskTriggerName,
+            AutoExitActiveForSession = _getAutoExitActiveForSession(),
+            TosuWaitingForOsu = tosuWaitingForOsu,
             TosuVersion = _tosuManager.DetectedTosuVersion,
             OsuRunning = osu.IsRunning,
             OsuPlayingMap = osu.IsPlayingMap,
@@ -200,7 +228,7 @@ public sealed class BridgeController
             TelemetryConnected = _telemetry.IsConnected,
             TelemetrySource = _telemetry.ActiveSource,
             TosuManagedByApp = _tosuManager.IsManagedRunning,
-            TosuRunning = _tosuManager.IsAnyTosuRunning(),
+            TosuRunning = tosuRunning,
             ResolvedTosuPath = _tosuManager.ResolvedTosuPath,
             TosuError = _tosuManager.LastError,
             OsuExclusiveFullscreen = _telemetry.IsConnected
@@ -682,6 +710,110 @@ public sealed class BridgeController
         {
             _setDialogOpenAction(false);
         }
+    }
+
+    private object HandleGetLaunchStatus()
+    {
+        var launchStatus = _launchAutomation.GetStatus(_library.GetOsuExecutablePath(), forceRefreshTaskQuery: true);
+        return new
+        {
+            launchStatus,
+            status = BuildStatusPayload(),
+        };
+    }
+
+    private object HandleCreateLaunchShortcut(JsonElement? payload)
+    {
+        var disableStartup = true;
+        if (payload.HasValue && payload.Value.ValueKind == JsonValueKind.Object &&
+            payload.Value.TryGetProperty("disableStartup", out var ds) &&
+            (ds.ValueKind == JsonValueKind.True || ds.ValueKind == JsonValueKind.False))
+        {
+            disableStartup = ds.GetBoolean();
+        }
+
+        var result = _launchAutomation.CreateDesktopShortcut(_library.GetOsuExecutablePath());
+        AppSettings? saved = null;
+        if (result.Success && disableStartup && _settings.Current.StartWithWindows)
+        {
+            var updated = _settings.Current;
+            updated.StartWithWindows = false;
+            saved = _settings.Update(updated, applyStartupRegistry: true);
+            _applyHostSettingsAction(saved);
+        }
+
+        return new
+        {
+            success = result.Success,
+            message = result.Message,
+            launchStatus = result.Status,
+            settings = saved ?? _settings.Current,
+            status = BuildStatusPayload(),
+        };
+    }
+
+    private object HandleRemoveLaunchShortcut()
+    {
+        var result = _launchAutomation.RemoveDesktopShortcut(_library.GetOsuExecutablePath());
+        return new
+        {
+            success = result.Success,
+            message = result.Message,
+            launchStatus = result.Status,
+            status = BuildStatusPayload(),
+        };
+    }
+
+    private async Task<object> HandleSetLaunchTaskTriggerAsync(JsonElement? payload)
+    {
+        var enabled = false;
+        var disableStartup = true;
+        if (payload.HasValue && payload.Value.ValueKind == JsonValueKind.Object)
+        {
+            if (payload.Value.TryGetProperty("enabled", out var en) &&
+                (en.ValueKind == JsonValueKind.True || en.ValueKind == JsonValueKind.False))
+            {
+                enabled = en.GetBoolean();
+            }
+            if (payload.Value.TryGetProperty("disableStartup", out var ds) &&
+                (ds.ValueKind == JsonValueKind.True || ds.ValueKind == JsonValueKind.False))
+            {
+                disableStartup = ds.GetBoolean();
+            }
+        }
+
+        // Prevent Windows UAC elevation prompt from deactivating & auto-hiding our overlay window
+        _setDialogOpenAction(true);
+        LaunchAutomationActionResult result;
+        try
+        {
+            var osuExe = _library.GetOsuExecutablePath();
+            result = enabled
+                ? await _launchAutomation.EnableTaskTriggerAsync(osuExe)
+                : await _launchAutomation.DisableTaskTriggerAsync(osuExe);
+        }
+        finally
+        {
+            _setDialogOpenAction(false);
+        }
+
+        AppSettings? saved = null;
+        if (result.Success && enabled && disableStartup && _settings.Current.StartWithWindows)
+        {
+            var updated = _settings.Current;
+            updated.StartWithWindows = false;
+            saved = _settings.Update(updated, applyStartupRegistry: true);
+            _applyHostSettingsAction(saved);
+        }
+
+        return new
+        {
+            success = result.Success,
+            message = result.Message,
+            launchStatus = result.Status,
+            settings = saved ?? _settings.Current,
+            status = BuildStatusPayload(),
+        };
     }
 
     private object HandleRestartTosu()

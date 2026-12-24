@@ -15,6 +15,8 @@ public sealed class AppSettings
     public string OsuDirectory { get; set; } = string.Empty;
     public string LazerExecutablePath { get; set; } = string.Empty;
     public bool StartWithWindows { get; set; } = false;
+    public bool AutoExitWithOsu { get; set; } = false;
+    public bool OnlyRunTosuWithOsu { get; set; } = true;
     public double AudioVolume { get; set; } = 0.45;
     public bool ShowNsfwByDefault { get; set; } = false;
     public string OsuUsername { get; set; } = string.Empty;
@@ -60,6 +62,8 @@ public sealed class AppSettings
         OsuDirectory = OsuDirectory?.Trim() ?? string.Empty,
         LazerExecutablePath = LazerExecutablePath?.Trim() ?? string.Empty,
         StartWithWindows = StartWithWindows,
+        AutoExitWithOsu = AutoExitWithOsu,
+        OnlyRunTosuWithOsu = OnlyRunTosuWithOsu,
         AudioVolume = Math.Clamp(AudioVolume, 0.0, 1.0),
         ShowNsfwByDefault = ShowNsfwByDefault,
         OsuUsername = OsuUsername?.Trim() ?? string.Empty,

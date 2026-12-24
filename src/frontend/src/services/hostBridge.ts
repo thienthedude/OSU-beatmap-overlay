@@ -126,6 +126,8 @@ class HostBridgeClient {
           osuDirectory: '',
           lazerExecutablePath: '',
           startWithWindows: false,
+          autoExitWithOsu: false,
+          onlyRunTosuWithOsu: true,
           audioVolume: 0.45,
           showNsfwByDefault: false,
           osuUsername: '',
@@ -329,6 +331,36 @@ class HostBridgeClient {
 
   public restartTosu() {
     return this.call<{ status: HostStatus }>('tosu.restart');
+  }
+
+  public getLaunchStatus() {
+    return this.call<{ status: HostStatus }>('launch.getStatus');
+  }
+
+  public createLaunchShortcut(disableStartup = true) {
+    return this.call<{
+      success: boolean;
+      message: string;
+      settings?: AppSettings;
+      status?: HostStatus;
+    }>('launch.createShortcut', { disableStartup });
+  }
+
+  public removeLaunchShortcut() {
+    return this.call<{
+      success: boolean;
+      message: string;
+      status?: HostStatus;
+    }>('launch.removeShortcut');
+  }
+
+  public setLaunchTaskTrigger(enabled: boolean, disableStartup = true) {
+    return this.call<{
+      success: boolean;
+      message: string;
+      settings?: AppSettings;
+      status?: HostStatus;
+    }>('launch.setTaskTrigger', { enabled, disableStartup });
   }
 
   public closeOverlay() {

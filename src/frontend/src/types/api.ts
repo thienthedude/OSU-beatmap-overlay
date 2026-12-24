@@ -12,6 +12,8 @@ export interface AppSettings {
   osuDirectory: string;
   lazerExecutablePath?: string;
   startWithWindows: boolean;
+  autoExitWithOsu?: boolean;
+  onlyRunTosuWithOsu?: boolean;
   audioVolume: number;
   showNsfwByDefault: boolean;
   osuUsername: string;
@@ -40,6 +42,13 @@ export interface AppSettings {
 export interface HostStatus {
   edition?: 'stable' | 'lazer';
   resolvedLazerExecutablePath?: string;
+  resolvedOsuExecutablePath?: string;
+  launchShortcutExists?: boolean;
+  launchShortcutPath?: string;
+  taskTriggerInstalled?: boolean;
+  taskTriggerName?: string;
+  autoExitActiveForSession?: boolean;
+  tosuWaitingForOsu?: boolean;
   tosuVersion?: string;
   osuRunning: boolean;
   osuPlayingMap: boolean;

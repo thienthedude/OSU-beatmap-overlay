@@ -29,6 +29,13 @@ public sealed class HostStatusPayload
 {
     public string Edition { get; set; } = "stable"; // "stable" | "lazer"
     public string ResolvedLazerExecutablePath { get; set; } = string.Empty;
+    public string ResolvedOsuExecutablePath { get; set; } = string.Empty;
+    public bool LaunchShortcutExists { get; set; }
+    public string LaunchShortcutPath { get; set; } = string.Empty;
+    public bool TaskTriggerInstalled { get; set; }
+    public string TaskTriggerName { get; set; } = string.Empty;
+    public bool AutoExitActiveForSession { get; set; }
+    public bool TosuWaitingForOsu { get; set; }
     public string TosuVersion { get; set; } = string.Empty;
     public bool OsuRunning { get; set; }
     public bool OsuPlayingMap { get; set; }

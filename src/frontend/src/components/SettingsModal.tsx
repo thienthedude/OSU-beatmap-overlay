@@ -13,10 +13,13 @@ import {
   Move,
   Palette,
   RefreshCw,
+  Rocket,
   RotateCcw,
   Save,
   Settings2,
   ShieldAlert,
+  ShieldCheck,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -94,6 +97,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [installingTosuUpdate, setInstallingTosuUpdate] = useState(false);
   const [tosuRelease, setTosuRelease] = useState<TosuReleaseInfo | null>(null);
   const [tosuUpdateMsg, setTosuUpdateMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [launchBusy, setLaunchBusy] = useState<'shortcut' | 'task' | null>(null);
+  const [launchMsg, setLaunchMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -101,6 +106,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setRecordingHotkey(false);
       setRecordingHudHotkey(false);
       setHeldMods([]);
+      setLaunchMsg(null);
+      hostBridge.getLaunchStatus().then((res) => {
+        if (res?.status) {
+          onLibraryRefreshed(null, res.status);
+        }
+      }).catch(() => {});
     }
   }, [open, settings]);
 
@@ -232,6 +243,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (res?.selected && res.settings && res.status) {
       setDraft((p) => ({ ...p, lazerExecutablePath: res.selected! }));
       onLibraryRefreshed(null, res.status, res.settings);
+    }
+  };
+
+  const handleCreateShortcut = async () => {
+    setLaunchBusy('shortcut');
+    setLaunchMsg(null);
+    try {
+      const res = await hostBridge.createLaunchShortcut(true);
+      if (res) {
+        setLaunchMsg({ ok: res.success, text: res.message });
+        if (res.settings) {
+          setDraft((p) => ({ ...p, startWithWindows: res.settings!.startWithWindows }));
+        }
+        if (res.status) {
+          onLibraryRefreshed(null, res.status, res.settings);
+        }
+      }
+    } catch (err) {
+      setLaunchMsg({ ok: false, text: err instanceof Error ? err.message : 'Shortcut creation failed' });
+    } finally {
+      setLaunchBusy(null);
+    }
+  };
+
+  const handleRemoveShortcut = async () => {
+    setLaunchBusy('shortcut');
+    setLaunchMsg(null);
+    try {
+      const res = await hostBridge.removeLaunchShortcut();
+      if (res) {
+        setLaunchMsg({ ok: res.success, text: res.message });
+        if (res.status) {
+          onLibraryRefreshed(null, res.status);
+        }
+      }
+    } catch (err) {
+      setLaunchMsg({ ok: false, text: err instanceof Error ? err.message : 'Shortcut removal failed' });
+    } finally {
+      setLaunchBusy(null);
+    }
+  };
+
+  const handleToggleTaskTrigger = async (enabled: boolean) => {
+    setLaunchBusy('task');
+    setLaunchMsg(null);
+    try {
+      const res = await hostBridge.setLaunchTaskTrigger(enabled, true);
+      if (res) {
+        setLaunchMsg({ ok: res.success, text: res.message });
+        if (res.settings) {
+          setDraft((p) => ({ ...p, startWithWindows: res.settings!.startWithWindows }));
+        }
+        if (res.status) {
+          onLibraryRefreshed(null, res.status, res.settings);
+        }
+      }
+    } catch (err) {
+      setLaunchMsg({ ok: false, text: err instanceof Error ? err.message : 'Task Scheduler setup failed' });
+    } finally {
+      setLaunchBusy(null);
     }
   };
 
@@ -516,7 +587,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
                         : status.tosuManagedByApp
                           ? 'bg-sky-500/20 text-sky-200 border-sky-400/45'
-                          : 'bg-amber-500/15 text-amber-300 border-amber-400/40'
+                          : status.tosuWaitingForOsu
+                            ? 'bg-sky-500/15 text-sky-200 border-sky-400/40'
+                            : 'bg-amber-500/15 text-amber-300 border-amber-400/40'
                     }`}
                   >
                     <span
@@ -525,7 +598,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           ? 'bg-emerald-400 animate-pulse-glow'
                           : status.tosuManagedByApp
                             ? 'bg-sky-400 animate-pulse'
-                            : 'bg-amber-400'
+                            : status.tosuWaitingForOsu
+                              ? 'bg-sky-400'
+                              : 'bg-amber-400'
                       }`}
                     />
                     {status.telemetryConnected
@@ -534,7 +609,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         })`
                       : status.tosuManagedByApp
                         ? `${t.hudManagedBadge}...`
-                        : t.hudDisconnected}
+                        : status.tosuWaitingForOsu
+                          ? t.hudWaitingOsu
+                          : t.hudDisconnected}
                   </span>
 
                   <button
@@ -562,6 +639,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       label={t.hudAutoManageTosu}
                       sublabel={t.hudAutoManageTosuSub}
                     />
+
+                    {draft.autoManageTosu && (
+                      <PillToggle
+                        checked={draft.onlyRunTosuWithOsu !== false}
+                        onChange={(v) => setDraft((p) => ({ ...p, onlyRunTosuWithOsu: v }))}
+                        label={t.hudOnlyRunWithOsu}
+                        sublabel={t.hudOnlyRunWithOsuSub}
+                      />
+                    )}
 
                     {draft.autoManageTosu && (
                       <div className="rounded-xl bg-osu-bg/65 border border-white/10 p-3 space-y-2">
@@ -1209,10 +1295,158 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
 
+                {/* Smart Zero-Startup Launch Automation (Way 1 Shortcut + Way 2 Task Scheduler Event 4688) */}
+                <div className="rounded-xl bg-osu-bg/70 border border-osu-accent/30 p-3.5 space-y-3">
+                  <div className="flex items-start gap-2">
+                    <Rocket className="w-4 h-4 text-osu-accent shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-white">{t.launchSmartTitle}</div>
+                      <div className="text-[10.5px] text-white/55 mt-0.5">{t.launchSmartSubtitle}</div>
+                    </div>
+                  </div>
+
+                  {/* Option 1: Desktop Launcher Shortcut */}
+                  <div className="rounded-lg bg-osu-surface/75 border border-white/10 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11.5px] font-bold text-white">{t.launchWay1Title}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 text-[9.5px] font-bold">
+                          {t.launchWay1Badge}
+                        </span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                          status.launchShortcutExists
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40'
+                            : 'bg-white/5 text-white/50 border-white/10'
+                        }`}
+                      >
+                        {status.launchShortcutExists ? t.launchStatusCreated : t.launchStatusOff}
+                      </span>
+                    </div>
+                    <p className="text-[10.5px] text-white/60 leading-relaxed">{t.launchWay1Desc}</p>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        disabled={launchBusy !== null}
+                        onClick={handleCreateShortcut}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-extrabold bg-osu-accent hover:bg-osu-accentHover text-osu-bgDeep disabled:opacity-60"
+                      >
+                        {launchBusy === 'shortcut' ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Rocket className="w-3.5 h-3.5" />
+                        )}
+                        <span>{status.launchShortcutExists ? t.launchWay1UpdateBtn : t.launchWay1CreateBtn}</span>
+                      </button>
+                      {status.launchShortcutExists && (
+                        <button
+                          type="button"
+                          disabled={launchBusy !== null}
+                          onClick={handleRemoveShortcut}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-400/35 disabled:opacity-60"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{t.launchWay1RemoveBtn}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Option 2: Windows Task Scheduler Event 4688 */}
+                  <div className="rounded-lg bg-osu-surface/75 border border-white/10 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11.5px] font-bold text-white">{t.launchWay2Title}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/30 text-[9.5px] font-bold">
+                          {t.launchWay2Badge}
+                        </span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                          status.taskTriggerInstalled
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40'
+                            : 'bg-white/5 text-white/50 border-white/10'
+                        }`}
+                      >
+                        {status.taskTriggerInstalled ? t.launchStatusActive : t.launchStatusOff}
+                      </span>
+                    </div>
+                    <p className="text-[10.5px] text-white/60 leading-relaxed">{t.launchWay2Desc}</p>
+                    {status.resolvedOsuExecutablePath && (
+                      <div className="text-[10px] font-mono text-white/55 bg-black/25 border border-white/8 rounded px-2 py-1 truncate select-text">
+                        {t.launchTargetExeLabel} {status.resolvedOsuExecutablePath}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {!status.taskTriggerInstalled ? (
+                        <button
+                          type="button"
+                          disabled={launchBusy !== null}
+                          onClick={() => handleToggleTaskTrigger(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-extrabold bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/45 disabled:opacity-60"
+                        >
+                          {launchBusy === 'task' ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                          )}
+                          <span>{launchBusy === 'task' ? t.launchWay2Working : t.launchWay2EnableBtn}</span>
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={launchBusy !== null}
+                            onClick={() => handleToggleTaskTrigger(true)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-osu-card hover:bg-osu-cardHover text-white border border-white/15 disabled:opacity-60"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>{t.launchWay1UpdateBtn}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={launchBusy !== null}
+                            onClick={() => handleToggleTaskTrigger(false)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-400/35 disabled:opacity-60"
+                          >
+                            {launchBusy === 'task' ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                            <span>{t.launchWay2DisableBtn}</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {launchMsg && (
+                    <div
+                      className={`text-[11px] rounded-lg px-2.5 py-1.5 border ${
+                        launchMsg.ok
+                          ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                          : 'bg-amber-500/15 border-amber-400/35 text-amber-200'
+                      }`}
+                    >
+                      {launchMsg.text}
+                    </div>
+                  )}
+                </div>
+
+                <PillToggle
+                  checked={Boolean(draft.autoExitWithOsu)}
+                  onChange={(v) => setDraft((p) => ({ ...p, autoExitWithOsu: v }))}
+                  label={t.autoExitWithOsuLabel}
+                  sublabel={t.autoExitWithOsuSub}
+                />
+
                 <PillToggle
                   checked={draft.startWithWindows}
                   onChange={(v) => setDraft((p) => ({ ...p, startWithWindows: v }))}
                   label={t.startWithWindowsLabel}
+                  sublabel={t.startWithWindowsSub}
                 />
               </>
             )}

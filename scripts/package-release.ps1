@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = '1.4.0',
+    [string]$Version = '1.5.0',
     [switch]$SkipBuild,
     [switch]$KeepOldReleases
 )
@@ -86,8 +86,12 @@ OsuBeatOverlay v$Version (osu! stable) — Hướng dẫn nhanh / Quick Start
 5. Hỗ trợ Exclusive Fullscreen:
    - Overlay tải map (Alt + D): Tự động thu nhỏ/trả lại Fullscreen khi mở và đóng.
    - Live PP HUD: Có thể chọn đẩy sang Màn hình phụ (Zero-Touch, không inject DLL) hoặc bật công tắc nâng cao "tosu In-Game Overlay" trong Cài đặt -> Live PP HUD (bấm Ctrl + Shift + Space trong game để thêm "OsuBeatOverlay Live PP HUD").
-6. Live PP HUD & Cập nhật tosu 1-click:
-   - Nếu dùng bản All-in-One: tosu.exe đã được đóng gói sẵn trong tools\tosu\tosu.exe và tự chạy ẩn cùng app (tự tắt khi đóng app).
+6. Khởi chạy thông minh theo osu! (Không cần chạy sẵn ở Startup):
+   - Mở Cài đặt -> Hệ thống để chọn 1 trong 2 cách (chỉ cần thiết lập 1 lần duy nhất):
+     + Cách 1: Tạo Shortcut "osu! (with OsuBeatOverlay)" ngoài Desktop (0% RAM nền, không cần Admin, tự thoát theo game).
+     + Cách 2: Bật tự khởi chạy theo osu!.exe qua Windows Task Scheduler Event 4688 (Admin 1 lần duy nhất, bấm icon osu! gốc ở đâu cũng tự mở overlay và tự tắt khi đóng game).
+7. Live PP HUD & Cập nhật tosu 1-click:
+   - Mặc định tosu.exe chỉ tự khởi chạy khi phát hiện osu! đang mở (tự tắt sau 5s khi đóng game để tiết kiệm RAM).
    - Có thể bấm "Kiểm tra & Cập nhật tosu" ngay trong Cài đặt -> Live PP HUD để tự tải bản mới nhất từ GitHub tosuapp/tosu.
 
 [English]
@@ -113,9 +117,12 @@ OsuBeatOverlay Lazer v$Version (osu!lazer) — Hướng dẫn nhanh / Quick Star
    - Tự nhận thư mục dữ liệu %APPDATA%\osu (kể cả khi bạn đã chuyển ổ đĩa qua storage.ini).
    - Đọc thư viện beatmap & điểm local từ client.realm bằng bản sao snapshot Read-Only hoàn toàn tách biệt (không bao giờ khóa database của game).
    - Tải map mới sẽ tự nạp vào osu!lazer qua IPC tiêu chuẩn (osu!.exe "<file.osz>") và tự chờ bạn chơi xong bài nếu đang trong gameplay.
-6. Live PP HUD & Cập nhật tosu 1-click (Rất quan trọng cho osu!lazer):
+6. Khởi chạy thông minh theo osu!lazer (Không cần chạy sẵn ở Startup):
+   - Mở Cài đặt -> Hệ thống (chỉ cần thiết lập 1 lần duy nhất): tạo Shortcut "osu!lazer (with OsuBeatOverlay)" ngoài Desktop hoặc bật Windows Task Scheduler Event 4688 để bấm icon osu!lazer gốc ở đâu cũng tự mở overlay và tự thoát khi đóng game.
+7. Live PP HUD & Cập nhật tosu 1-click (Rất quan trọng cho osu!lazer):
+   - Mặc định tosu.exe chỉ tự bật khi osu!lazer đang mở và tự tắt sau 5s khi đóng game.
    - Khi osu!lazer có bản update lớn làm thay đổi bộ nhớ, chỉ cần mở Cài đặt -> Live PP HUD -> bấm "Kiểm tra & Cập nhật tosu" để tự tải bản tosu.exe mới nhất từ GitHub tosuapp/tosu.
-7. 100% Anti-Cheat Safe:
+8. 100% Anti-Cheat Safe:
    - Không inject DLL, không OpenProcess / ReadProcessMemory, không cài custom ruleset/plugin vào osu!lazer, và ép ENABLE_INGAME_OVERLAY=false mặc định cho tosu.
 
 [English]

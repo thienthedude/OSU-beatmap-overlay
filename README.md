@@ -8,16 +8,16 @@ Tải bản phát hành mới nhất tại **[GitHub Releases (Latest)](https://
 ### 1. Bản dành cho `osu! (stable)` — `OsuBeatOverlay.exe`
 | Gói tải về | Khuyến nghị cho | Yêu cầu |
 |---|---|---|
-| **`OsuBeatOverlay-v1.4.0-win-x64-Portable-AllInOne.zip`** *(Khuyên dùng)* | Giải nén là chạy ngay đầy đủ mọi tính năng (đã kèm sẵn `tosu` chạy ngầm cho Live PP HUD) | Không cần cài `.NET 8` (Windows 10/11 có sẵn WebView2) |
-| **`OsuBeatOverlay-v1.4.0-win-x64-Portable-NoTosu.zip`** | Người đã cài sẵn `tosu`/`gosumemory` hoặc chỉ cần tải map + xem Profile | Không cần cài `.NET 8` |
-| **`OsuBeatOverlay-v1.4.0-win-x64-Lightweight.zip`** (~0.6 MB) | Người đã cài sẵn `.NET 8 Desktop Runtime` muốn tải bản siêu nhẹ | Cần `.NET 8 Desktop Runtime` |
+| **`OsuBeatOverlay-v1.5.0-win-x64-Portable-AllInOne.zip`** *(Khuyên dùng)* | Giải nén là chạy ngay đầy đủ mọi tính năng (đã kèm sẵn `tosu` chạy ngầm cho Live PP HUD) | Không cần cài `.NET 8` (Windows 10/11 có sẵn WebView2) |
+| **`OsuBeatOverlay-v1.5.0-win-x64-Portable-NoTosu.zip`** | Người đã cài sẵn `tosu`/`gosumemory` hoặc chỉ cần tải map + xem Profile | Không cần cài `.NET 8` |
+| **`OsuBeatOverlay-v1.5.0-win-x64-Lightweight.zip`** (~0.6 MB) | Người đã cài sẵn `.NET 8 Desktop Runtime` muốn tải bản siêu nhẹ | Cần `.NET 8 Desktop Runtime` |
 
 ### 2. Bản dành cho `osu!lazer` — `OsuBeatOverlay-Lazer.exe`
 | Gói tải về | Khuyến nghị cho | Yêu cầu |
 |---|---|---|
-| **`OsuBeatOverlay-Lazer-v1.4.0-win-x64-Portable-AllInOne.zip`** *(Khuyên dùng)* | Giải nén là chạy ngay trên `osu!lazer` (đọc `client.realm` read-only, nạp `.osz` qua Lazer IPC, kèm sẵn `tosu` + nút cập nhật 1-click) | Không cần cài `.NET 8` (Windows 10/11 có sẵn WebView2) |
-| **`OsuBeatOverlay-Lazer-v1.4.0-win-x64-Portable-NoTosu.zip`** | Người chơi `osu!lazer` đã cài sẵn `tosu` hoặc chỉ cần tải map + Profile + BXH Quốc gia | Không cần cài `.NET 8` |
-| **`OsuBeatOverlay-Lazer-v1.4.0-win-x64-Lightweight.zip`** | Người đã cài sẵn `.NET 8 Desktop Runtime` muốn tải bản gọn nhẹ cho `osu!lazer` | Cần `.NET 8 Desktop Runtime` |
+| **`OsuBeatOverlay-Lazer-v1.5.0-win-x64-Portable-AllInOne.zip`** *(Khuyên dùng)* | Giải nén là chạy ngay trên `osu!lazer` (đọc `client.realm` read-only, nạp `.osz` qua Lazer IPC, kèm sẵn `tosu` + nút cập nhật 1-click) | Không cần cài `.NET 8` (Windows 10/11 có sẵn WebView2) |
+| **`OsuBeatOverlay-Lazer-v1.5.0-win-x64-Portable-NoTosu.zip`** | Người chơi `osu!lazer` đã cài sẵn `tosu` hoặc chỉ cần tải map + Profile + BXH Quốc gia | Không cần cài `.NET 8` |
+| **`OsuBeatOverlay-Lazer-v1.5.0-win-x64-Lightweight.zip`** | Người đã cài sẵn `.NET 8 Desktop Runtime` muốn tải bản gọn nhẹ cho `osu!lazer` | Cần `.NET 8 Desktop Runtime` |
 
 > **Cách chạy nhanh:** Giải nén `.zip` tương ứng với bản game bạn đang chơi → mở `OsuBeatOverlay.exe` (Stable) hoặc `OsuBeatOverlay-Lazer.exe` (Lazer) → mở game ở chế độ **Borderless** hoặc **Windowed** → nhấn `Alt + D` để mở overlay.
 
@@ -31,6 +31,11 @@ Tải bản phát hành mới nhất tại **[GitHub Releases (Latest)](https://
 - Khi tích hợp `tosu` local cho Live PP HUD, app tự động ép `ENABLE_INGAME_OVERLAY=false` và `OPEN_DASHBOARD_ON_STARTUP=false` trong `tosu.env`.
 
 ## Tính năng chính
+- **Khởi chạy thông minh theo `osu!` (Không cần bật sẵn ở Windows Startup):**
+  - Mở app **1 lần duy nhất** vào **Cài đặt → Hệ thống** để chọn 1 trong 2 cách (hoặc dùng cả 2):
+    1. **Shortcut Desktop "osu! (with OsuBeatOverlay)":** 0% RAM nền, không cần quyền Admin, bấm vào mở đồng thời `osu!` + Overlay và tự thoát khi đóng game.
+    2. **Windows Task Scheduler (Event ID 4688):** Xác nhận Admin 1 lần duy nhất — từ sau bấm icon `osu!` gốc ở bất kỳ đâu, Windows tự mở Overlay (~1s) và tự thoát sạch sau khi đóng `osu!`.
+  - Hỗ trợ tùy chọn **Tự động thoát Overlay khi đóng `osu!`** (`AutoExitWithOsu`) và mặc định **chỉ bật `tosu.exe` khi `osu!` đang chạy** (`OnlyRunTosuWithOsu`) để tiết kiệm RAM tối đa.
 - **Hai phiên bản độc lập cho `osu! stable` và `osu!lazer`:**
   - Tách riêng thư mục cấu hình (`%APPDATA%\OsuBeatOverlay` vs `%APPDATA%\OsuBeatOverlay-Lazer`), WebView2 cache, Single-Instance Mutex và Windows Startup — chạy song song cả 2 bản trên cùng 1 máy không xung đột.
   - Bản `osu!lazer` tự động nhận dữ liệu trong `%APPDATA%\osu` (kể cả khi đã di chuyển sang ổ khác qua `storage.ini`), tự nhận `osu!.exe` trong `%LOCALAPPDATA%\osulazer\current`, mặc định hiển thị BXH Quốc gia theo hệ tính điểm **Lazer**, và dùng telemetry gameplay từ `tosu` để hoãn nạp `.osz` khi đang chơi.
@@ -77,7 +82,7 @@ Tải bản phát hành mới nhất tại **[GitHub Releases (Latest)](https://
 ```
 - **Đóng gói đầy đủ 6 gói `.zip` phát hành cho cộng đồng (Stable + Lazer) + `SHA256SUMS.txt`:**
 ```powershell
-.\scripts\package-release.ps1 -Version 1.4.0
+.\scripts\package-release.ps1 -Version 1.5.0
 ```
 
 ### 3. Chạy kiểm thử tự động (Stable Core + Lazer Realm)
