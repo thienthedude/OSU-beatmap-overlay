@@ -274,6 +274,33 @@ public sealed class OsuLaunchAutomationService
     }
 
     /// <summary>
+    /// Pure, deterministic auto-exit evaluation used by the continuous 2s host watchdog.
+    /// Ensures the overlay always exits cleanly after osu! closes—even if a Standalone window
+    /// was temporarily visible at the 6s mark and closed later, or if osu! aborted during startup.
+    /// </summary>
+    public static bool ShouldAutoExitNow(
+        bool autoExitEnabled,
+        bool launchedForOsuSession,
+        bool osuCurrentlyAlive,
+        bool everSawOsuAlive,
+        bool standaloneWindowVisible,
+        TimeSpan timeSinceOsuLastSeen,
+        TimeSpan timeSinceAppStart,
+        double closedGraceSeconds = 5.0,
+        double startupAbortGraceSeconds = 30.0)
+    {
+        if (!autoExitEnabled || osuCurrentlyAlive || standaloneWindowVisible)
+            return false;
+
+        if (everSawOsuAlive)
+            return timeSinceOsuLastSeen.TotalSeconds >= closedGraceSeconds;
+
+        // If launched specifically for an osu! session (--launch-osu / --auto-exit via Task Scheduler)
+        // and osu! exited before showing a window (e.g. user cancelled osu! updater), clean up after grace window.
+        return launchedForOsuSession && timeSinceAppStart.TotalSeconds >= startupAbortGraceSeconds;
+    }
+
+    /// <summary>
     /// Builds a valid Windows Task Scheduler 1.2 XML definition that listens for Security Event ID 4688
     /// matching the exact `osu!.exe` path and launches OsuBeatOverlay in the interactive user session
     /// with `--minimized --auto-exit` (LeastPrivilege — never elevated!).

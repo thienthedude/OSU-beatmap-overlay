@@ -1528,6 +1528,54 @@ public sealed class CoreServiceTests
         }
     }
 
+    [Fact]
+    public void OsuLaunchAutomationService_ShouldAutoExitNowCoversAllEdgeCases()
+    {
+        // Still running osu! -> never exit
+        Assert.False(OsuLaunchAutomationService.ShouldAutoExitNow(
+            autoExitEnabled: true, launchedForOsuSession: true, osuCurrentlyAlive: true,
+            everSawOsuAlive: true, standaloneWindowVisible: false,
+            timeSinceOsuLastSeen: TimeSpan.Zero, timeSinceAppStart: TimeSpan.FromMinutes(2)));
+
+        // Within 5s grace period (osu! updater / renderer restart) -> wait
+        Assert.False(OsuLaunchAutomationService.ShouldAutoExitNow(
+            autoExitEnabled: true, launchedForOsuSession: true, osuCurrentlyAlive: false,
+            everSawOsuAlive: true, standaloneWindowVisible: false,
+            timeSinceOsuLastSeen: TimeSpan.FromSeconds(3), timeSinceAppStart: TimeSpan.FromMinutes(2)));
+
+        // After 5s with osu! closed and Standalone hidden -> EXIT
+        Assert.True(OsuLaunchAutomationService.ShouldAutoExitNow(
+            autoExitEnabled: true, launchedForOsuSession: true, osuCurrentlyAlive: false,
+            everSawOsuAlive: true, standaloneWindowVisible: false,
+            timeSinceOsuLastSeen: TimeSpan.FromSeconds(6), timeSinceAppStart: TimeSpan.FromMinutes(2)));
+
+        // Standalone window still visible at t+6s -> wait until user closes it, then exit immediately on next check!
+        Assert.False(OsuLaunchAutomationService.ShouldAutoExitNow(
+            autoExitEnabled: true, launchedForOsuSession: true, osuCurrentlyAlive: false,
+            everSawOsuAlive: true, standaloneWindowVisible: true,
+            timeSinceOsuLastSeen: TimeSpan.FromSeconds(10), timeSinceAppStart: TimeSpan.FromMinutes(2)));
+        Assert.True(OsuLaunchAutomationService.ShouldAutoExitNow(
+            autoExitEnabled: true, launchedForOsuSession: true, osuCurrentlyAlive: false,
+            everSawOsuAlive: true, standaloneWindowVisible: false,
+            timeSinceOsuLastSeen: TimeSpan.FromSeconds(12), timeSinceAppStart: TimeSpan.FromMinutes(2)));
+
+        // Launched by Task Scheduler / Shortcut (--auto-exit), osu! aborted before main window ever appeared
+        Assert.False(OsuLaunchAutomationService.ShouldAutoExitNow(
+            autoExitEnabled: true, launchedForOsuSession: true, osuCurrentlyAlive: false,
+            everSawOsuAlive: false, standaloneWindowVisible: false,
+            timeSinceOsuLastSeen: TimeSpan.Zero, timeSinceAppStart: TimeSpan.FromSeconds(10)));
+        Assert.True(OsuLaunchAutomationService.ShouldAutoExitNow(
+            autoExitEnabled: true, launchedForOsuSession: true, osuCurrentlyAlive: false,
+            everSawOsuAlive: false, standaloneWindowVisible: false,
+            timeSinceOsuLastSeen: TimeSpan.Zero, timeSinceAppStart: TimeSpan.FromSeconds(35)));
+
+        // Manually opened without AutoExitWithOsu -> never exit automatically
+        Assert.False(OsuLaunchAutomationService.ShouldAutoExitNow(
+            autoExitEnabled: false, launchedForOsuSession: false, osuCurrentlyAlive: false,
+            everSawOsuAlive: true, standaloneWindowVisible: false,
+            timeSinceOsuLastSeen: TimeSpan.FromMinutes(5), timeSinceAppStart: TimeSpan.FromMinutes(10)));
+    }
+
     private sealed class FakeLauncher : IOsuImportLauncher
     {
         public List<string> Launched { get; } = [];

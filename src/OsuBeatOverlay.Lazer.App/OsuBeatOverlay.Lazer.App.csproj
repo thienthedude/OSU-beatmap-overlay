@@ -9,7 +9,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>OsuBeatOverlay-Lazer</AssemblyName>
     <RootNamespace>OsuBeatOverlay.App</RootNamespace>
-    <Version>1.5.1</Version>
+    <Version>1.5.2</Version>
     <DefineConstants>$(DefineConstants);OSU_LAZER</DefineConstants>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>

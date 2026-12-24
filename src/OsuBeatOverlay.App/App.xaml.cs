@@ -65,7 +65,9 @@ public partial class App : System.Windows.Application
     private bool _wasOsuRunning;
     private bool _everSawOsuRunning;
     private bool _autoExitSessionRequested;
-    private System.Windows.Threading.DispatcherTimer? _autoExitTimer;
+    private DateTimeOffset _appStartedUtc = DateTimeOffset.UtcNow;
+    private DateTimeOffset? _osuLastSeenAliveUtc;
+    private System.Windows.Threading.DispatcherTimer? _autoExitWatchdogTimer;
     private System.Windows.Threading.DispatcherTimer? _tosuIdleStopTimer;
     private bool _wasOsuForegroundVisible;
     private bool _liveHudQuickHidden;
@@ -115,6 +117,7 @@ public partial class App : System.Windows.Application
         }
 
         _autoExitSessionRequested = launchOsuArg || autoExitArg;
+        _appStartedUtc = DateTimeOffset.UtcNow;
         StartSingleInstanceActivationListener();
 
         // Core services (edition-isolated AppData folder & library backend)
@@ -183,12 +186,14 @@ public partial class App : System.Windows.Application
 
         WireEvents();
         _osuTracker.Start();
-        if (_osuTracker.CurrentState.IsRunning)
+        if (_osuTracker.CurrentState.IsRunning || IsAnyOsuProcessAlive())
         {
             _everSawOsuRunning = true;
-            _wasOsuRunning = true;
+            _osuLastSeenAliveUtc = DateTimeOffset.UtcNow;
+            _wasOsuRunning = _osuTracker.CurrentState.IsRunning;
         }
         ApplyHostSettings(_settings.Current);
+        StartAutoExitWatchdog();
 
         if (launchOsuArg && !_osuTracker.CurrentState.IsRunning)
         {
@@ -238,6 +243,7 @@ public partial class App : System.Windows.Application
             _bridge.BroadcastEvent("overlay:closed", null, forceWhileHidden: true);
             RefreshFloatingHandle();
             RefreshLiveHud();
+            EvaluateAutoExitWatchdog();
         };
 
         _floatingHandle.Clicked += () => _ = OpenOverlayAsync();
@@ -288,7 +294,8 @@ public partial class App : System.Windows.Application
             if (state.IsRunning)
             {
                 _everSawOsuRunning = true;
-                CancelPendingIdleTimers();
+                _osuLastSeenAliveUtc = DateTimeOffset.UtcNow;
+                CancelPendingTosuIdleStop();
                 if (!_wasOsuRunning)
                 {
                     EnsureRuntimeServicesHealthyForOsu();
@@ -801,17 +808,83 @@ public partial class App : System.Windows.Application
         }
     }
 
-    private void CancelPendingIdleTimers()
+    private void CancelPendingTosuIdleStop()
     {
-        if (_autoExitTimer is not null)
-        {
-            _autoExitTimer.Stop();
-            _autoExitTimer = null;
-        }
         if (_tosuIdleStopTimer is not null)
         {
             _tosuIdleStopTimer.Stop();
             _tosuIdleStopTimer = null;
+        }
+    }
+
+    private void StartAutoExitWatchdog()
+    {
+        _autoExitWatchdogTimer?.Stop();
+        _autoExitWatchdogTimer = new System.Windows.Threading.DispatcherTimer(
+            TimeSpan.FromSeconds(2),
+            System.Windows.Threading.DispatcherPriority.Background,
+            (_, _) => EvaluateAutoExitWatchdog(),
+            Dispatcher);
+        _autoExitWatchdogTimer.Start();
+    }
+
+    private void EvaluateAutoExitWatchdog()
+    {
+        if (_isShuttingDown)
+            return;
+
+        var osuAlive = _osuTracker.CurrentState.IsRunning || IsAnyOsuProcessAlive();
+        var now = DateTimeOffset.UtcNow;
+        if (osuAlive)
+        {
+            _everSawOsuRunning = true;
+            _osuLastSeenAliveUtc = now;
+            return;
+        }
+
+        // Also ensure managed tosu stops if osu! process vanished without a clean window transition
+        if (_everSawOsuRunning &&
+            _settings.Current.OnlyRunTosuWithOsu &&
+            _tosuManager.IsManagedRunning &&
+            _osuLastSeenAliveUtc.HasValue &&
+            (now - _osuLastSeenAliveUtc.Value).TotalSeconds >= 5.0)
+        {
+            _tosuManager.StopManaged();
+            _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
+        }
+
+        var autoExitEnabled = _autoExitSessionRequested || _settings.Current.AutoExitWithOsu;
+        var standaloneVisible = _overlayWindow.IsStandaloneMode && _overlayWindow.IsOverlayVisible;
+        var sinceLastSeen = _osuLastSeenAliveUtc.HasValue ? (now - _osuLastSeenAliveUtc.Value) : TimeSpan.Zero;
+        var sinceStart = now - _appStartedUtc;
+
+        if (OsuLaunchAutomationService.ShouldAutoExitNow(
+                autoExitEnabled: autoExitEnabled,
+                launchedForOsuSession: _autoExitSessionRequested,
+                osuCurrentlyAlive: false,
+                everSawOsuAlive: _everSawOsuRunning,
+                standaloneWindowVisible: standaloneVisible,
+                timeSinceOsuLastSeen: sinceLastSeen,
+                timeSinceAppStart: sinceStart))
+        {
+            ShutdownApp();
+        }
+    }
+
+    private static bool IsAnyOsuProcessAlive()
+    {
+        try
+        {
+            // Zero OpenProcess calls — only reads OS process list by name
+            var procs = Process.GetProcessesByName("osu!");
+            var any = procs.Length > 0;
+            foreach (var p in procs)
+                p.Dispose();
+            return any;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -831,7 +904,7 @@ public partial class App : System.Windows.Application
                 {
                     _tosuIdleStopTimer?.Stop();
                     _tosuIdleStopTimer = null;
-                    if (!_isShuttingDown && !_osuTracker.CurrentState.IsRunning && _settings.Current.OnlyRunTosuWithOsu)
+                    if (!_isShuttingDown && !_osuTracker.CurrentState.IsRunning && !IsAnyOsuProcessAlive() && _settings.Current.OnlyRunTosuWithOsu)
                     {
                         _tosuManager.StopManaged();
                         _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
@@ -839,28 +912,6 @@ public partial class App : System.Windows.Application
                 },
                 Dispatcher);
             _tosuIdleStopTimer.Start();
-        }
-
-        // Grace period (6s) before exiting overlay automatically when launched via Shortcut/Task Scheduler or AutoExitWithOsu
-        if ((_autoExitSessionRequested || _settings.Current.AutoExitWithOsu) && _everSawOsuRunning)
-        {
-            _autoExitTimer?.Stop();
-            _autoExitTimer = new System.Windows.Threading.DispatcherTimer(
-                TimeSpan.FromSeconds(6),
-                System.Windows.Threading.DispatcherPriority.Background,
-                (_, _) =>
-                {
-                    _autoExitTimer?.Stop();
-                    _autoExitTimer = null;
-                    if (!_isShuttingDown &&
-                        !_osuTracker.CurrentState.IsRunning &&
-                        !(_overlayWindow.IsStandaloneMode && _overlayWindow.IsOverlayVisible))
-                    {
-                        ShutdownApp();
-                    }
-                },
-                Dispatcher);
-            _autoExitTimer.Start();
         }
     }
 
@@ -885,32 +936,59 @@ public partial class App : System.Windows.Application
 
     private void ShutdownApp()
     {
+        if (_isShuttingDown)
+            return;
         _isShuttingDown = true;
-        CancelPendingIdleTimers();
-        try { _activateEvent?.Set(); } catch { }
-        _activateEvent?.Dispose();
 
-        _overlayWindow.AllowFinalClose();
-        _overlayWindow.Close();
-        _floatingHandle.Close();
-        _clipboardToast.Close();
-        _liveHudWindow.Close();
+        CancelPendingTosuIdleStop();
+        if (_autoExitWatchdogTimer is not null)
+        {
+            _autoExitWatchdogTimer.Stop();
+            _autoExitWatchdogTimer = null;
+        }
 
-        _trayManager.Dispose();
-        _clipboardWatcher.Dispose();
-        _hotkeyManager.Dispose();
-        _osuTracker.Dispose();
-        _downloads.Dispose();
-        _library.Dispose();
-        _mirrorApi.Dispose();
-        _profileService.Dispose();
-        _countryRanking.Dispose();
-        _telemetry.Dispose();
-        _tosuManager.Dispose();
-        _tosuUpdater.Dispose();
-        _singleInstanceMutex?.ReleaseMutex();
-        _singleInstanceMutex?.Dispose();
+        SafeCleanup(() => _activateEvent?.Set());
+        SafeCleanup(() => _activateEvent?.Dispose());
 
-        Shutdown();
+        SafeCleanup(() =>
+        {
+            _overlayWindow.AllowFinalClose();
+            _overlayWindow.Close();
+        });
+        SafeCleanup(() => _floatingHandle.Close());
+        SafeCleanup(() => _clipboardToast.Close());
+        SafeCleanup(() => _liveHudWindow.Close());
+
+        SafeCleanup(() => _trayManager.Dispose());
+        SafeCleanup(() => _clipboardWatcher.Dispose());
+        SafeCleanup(() => _hotkeyManager.Dispose());
+        SafeCleanup(() => _osuTracker.Dispose());
+        SafeCleanup(() => _downloads.Dispose());
+        SafeCleanup(() => _library.Dispose());
+        SafeCleanup(() => _mirrorApi.Dispose());
+        SafeCleanup(() => _profileService.Dispose());
+        SafeCleanup(() => _countryRanking.Dispose());
+        SafeCleanup(() => _telemetry.Dispose());
+        SafeCleanup(() => _tosuManager.Dispose());
+        SafeCleanup(() => _tosuUpdater.Dispose());
+        SafeCleanup(() => _singleInstanceMutex?.ReleaseMutex());
+        SafeCleanup(() => _singleInstanceMutex?.Dispose());
+
+        Shutdown(0);
+
+        // Failsafe: ensure suspended WebView2 COM / WinForms message hooks can never hold the process alive after Shutdown(0)
+        _ = Task.Delay(1500).ContinueWith(_ => Environment.Exit(0), TaskScheduler.Default);
+    }
+
+    private static void SafeCleanup(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch
+        {
+            // Never let one component disposal error block clean process exit
+        }
     }
 }
