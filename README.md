@@ -8,16 +8,16 @@ Tải bản phát hành mới nhất tại **[GitHub Releases (Latest)](https://
 ### 1. Bản dành cho `osu! (stable)` — `OsuBeatOverlay.exe`
 | Gói tải về | Khuyến nghị cho | Yêu cầu |
 |---|---|---|
-| **`OsuBeatOverlay-v1.5.0-win-x64-Portable-AllInOne.zip`** *(Khuyên dùng)* | Giải nén là chạy ngay đầy đủ mọi tính năng (đã kèm sẵn `tosu` chạy ngầm cho Live PP HUD) | Không cần cài `.NET 8` (Windows 10/11 có sẵn WebView2) |
-| **`OsuBeatOverlay-v1.5.0-win-x64-Portable-NoTosu.zip`** | Người đã cài sẵn `tosu`/`gosumemory` hoặc chỉ cần tải map + xem Profile | Không cần cài `.NET 8` |
-| **`OsuBeatOverlay-v1.5.0-win-x64-Lightweight.zip`** (~0.6 MB) | Người đã cài sẵn `.NET 8 Desktop Runtime` muốn tải bản siêu nhẹ | Cần `.NET 8 Desktop Runtime` |
+| **`OsuBeatOverlay-v1.5.1-win-x64-Portable-AllInOne.zip`** *(Khuyên dùng)* | Giải nén là chạy ngay đầy đủ mọi tính năng (đã kèm sẵn `tosu` chạy ngầm cho Live PP HUD) | Không cần cài `.NET 8` (Windows 10/11 có sẵn WebView2) |
+| **`OsuBeatOverlay-v1.5.1-win-x64-Portable-NoTosu.zip`** | Người đã cài sẵn `tosu`/`gosumemory` hoặc chỉ cần tải map + xem Profile | Không cần cài `.NET 8` |
+| **`OsuBeatOverlay-v1.5.1-win-x64-Lightweight.zip`** (~0.6 MB) | Người đã cài sẵn `.NET 8 Desktop Runtime` muốn tải bản siêu nhẹ | Cần `.NET 8 Desktop Runtime` |
 
 ### 2. Bản dành cho `osu!lazer` — `OsuBeatOverlay-Lazer.exe`
 | Gói tải về | Khuyến nghị cho | Yêu cầu |
 |---|---|---|
-| **`OsuBeatOverlay-Lazer-v1.5.0-win-x64-Portable-AllInOne.zip`** *(Khuyên dùng)* | Giải nén là chạy ngay trên `osu!lazer` (đọc `client.realm` read-only, nạp `.osz` qua Lazer IPC, kèm sẵn `tosu` + nút cập nhật 1-click) | Không cần cài `.NET 8` (Windows 10/11 có sẵn WebView2) |
-| **`OsuBeatOverlay-Lazer-v1.5.0-win-x64-Portable-NoTosu.zip`** | Người chơi `osu!lazer` đã cài sẵn `tosu` hoặc chỉ cần tải map + Profile + BXH Quốc gia | Không cần cài `.NET 8` |
-| **`OsuBeatOverlay-Lazer-v1.5.0-win-x64-Lightweight.zip`** | Người đã cài sẵn `.NET 8 Desktop Runtime` muốn tải bản gọn nhẹ cho `osu!lazer` | Cần `.NET 8 Desktop Runtime` |
+| **`OsuBeatOverlay-Lazer-v1.5.1-win-x64-Portable-AllInOne.zip`** *(Khuyên dùng)* | Giải nén là chạy ngay trên `osu!lazer` (đọc `client.realm` read-only, nạp `.osz` qua Lazer IPC, kèm sẵn `tosu` + nút cập nhật 1-click) | Không cần cài `.NET 8` (Windows 10/11 có sẵn WebView2) |
+| **`OsuBeatOverlay-Lazer-v1.5.1-win-x64-Portable-NoTosu.zip`** | Người chơi `osu!lazer` đã cài sẵn `tosu` hoặc chỉ cần tải map + Profile + BXH Quốc gia | Không cần cài `.NET 8` |
+| **`OsuBeatOverlay-Lazer-v1.5.1-win-x64-Lightweight.zip`** | Người đã cài sẵn `.NET 8 Desktop Runtime` muốn tải bản gọn nhẹ cho `osu!lazer` | Cần `.NET 8 Desktop Runtime` |
 
 > **Cách chạy nhanh:** Giải nén `.zip` tương ứng với bản game bạn đang chơi → mở `OsuBeatOverlay.exe` (Stable) hoặc `OsuBeatOverlay-Lazer.exe` (Lazer) → mở game ở chế độ **Borderless** hoặc **Windowed** → nhấn `Alt + D` để mở overlay.
 
@@ -82,7 +82,7 @@ Tải bản phát hành mới nhất tại **[GitHub Releases (Latest)](https://
 ```
 - **Đóng gói đầy đủ 6 gói `.zip` phát hành cho cộng đồng (Stable + Lazer) + `SHA256SUMS.txt`:**
 ```powershell
-.\scripts\package-release.ps1 -Version 1.5.0
+.\scripts\package-release.ps1 -Version 1.5.1
 ```
 
 ### 3. Chạy kiểm thử tự động (Stable Core + Lazer Realm)

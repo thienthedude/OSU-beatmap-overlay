@@ -254,7 +254,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (res) {
         setLaunchMsg({ ok: res.success, text: res.message });
         if (res.settings) {
-          setDraft((p) => ({ ...p, startWithWindows: res.settings!.startWithWindows }));
+          setDraft((p) => ({
+            ...p,
+            startWithWindows: res.settings!.startWithWindows,
+            autoExitWithOsu: res.settings!.autoExitWithOsu,
+          }));
         }
         if (res.status) {
           onLibraryRefreshed(null, res.status, res.settings);
@@ -293,7 +297,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (res) {
         setLaunchMsg({ ok: res.success, text: res.message });
         if (res.settings) {
-          setDraft((p) => ({ ...p, startWithWindows: res.settings!.startWithWindows }));
+          setDraft((p) => ({
+            ...p,
+            startWithWindows: res.settings!.startWithWindows,
+            autoExitWithOsu: res.settings!.autoExitWithOsu,
+          }));
         }
         if (res.status) {
           onLibraryRefreshed(null, res.status, res.settings);

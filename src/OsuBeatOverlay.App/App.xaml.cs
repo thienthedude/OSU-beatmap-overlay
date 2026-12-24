@@ -852,7 +852,9 @@ public partial class App : System.Windows.Application
                 {
                     _autoExitTimer?.Stop();
                     _autoExitTimer = null;
-                    if (!_isShuttingDown && !_osuTracker.CurrentState.IsRunning && !_overlayWindow.IsStandaloneMode)
+                    if (!_isShuttingDown &&
+                        !_osuTracker.CurrentState.IsRunning &&
+                        !(_overlayWindow.IsStandaloneMode && _overlayWindow.IsOverlayVisible))
                     {
                         ShutdownApp();
                     }

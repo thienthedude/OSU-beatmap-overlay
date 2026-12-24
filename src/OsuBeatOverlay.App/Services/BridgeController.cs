@@ -734,11 +734,13 @@ public sealed class BridgeController
 
         var result = _launchAutomation.CreateDesktopShortcut(_library.GetOsuExecutablePath());
         AppSettings? saved = null;
-        if (result.Success && disableStartup && _settings.Current.StartWithWindows)
+        if (result.Success)
         {
             var updated = _settings.Current;
-            updated.StartWithWindows = false;
-            saved = _settings.Update(updated, applyStartupRegistry: true);
+            if (disableStartup)
+                updated.StartWithWindows = false;
+            updated.AutoExitWithOsu = true;
+            saved = _settings.Update(updated, applyStartupRegistry: disableStartup);
             _applyHostSettingsAction(saved);
         }
 
@@ -798,11 +800,13 @@ public sealed class BridgeController
         }
 
         AppSettings? saved = null;
-        if (result.Success && enabled && disableStartup && _settings.Current.StartWithWindows)
+        if (result.Success && enabled)
         {
             var updated = _settings.Current;
-            updated.StartWithWindows = false;
-            saved = _settings.Update(updated, applyStartupRegistry: true);
+            if (disableStartup)
+                updated.StartWithWindows = false;
+            updated.AutoExitWithOsu = true;
+            saved = _settings.Update(updated, applyStartupRegistry: disableStartup);
             _applyHostSettingsAction(saved);
         }
 
