@@ -62,12 +62,15 @@ public partial class App : System.Windows.Application
     private bool? _lastReportedOsuFullscreen;
     private long _lastReportedBeatmapId;
     private string _lastReportedCountryCode = string.Empty;
-    private bool _wasOsuRunning;
-    private bool _everSawOsuRunning;
-    private bool _autoExitSessionRequested;
-    private DateTimeOffset _appStartedUtc = DateTimeOffset.UtcNow;
-    private DateTimeOffset? _osuLastSeenAliveUtc;
-    private System.Windows.Threading.DispatcherTimer? _autoExitWatchdogTimer;
+    private volatile bool _wasOsuRunning;
+    private volatile bool _everSawOsuRunning;
+    private volatile bool _autoExitSessionRequested;
+    private volatile bool _isStandaloneWindowVisible;
+    private long _appStartedTicks = DateTimeOffset.UtcNow.UtcTicks;
+    private long _osuLastSeenAliveTicks;
+    private int _watchdogBusy;
+    private int _watchdogExitScheduled;
+    private System.Threading.Timer? _autoExitWatchdogTimer;
     private System.Windows.Threading.DispatcherTimer? _tosuIdleStopTimer;
     private bool _wasOsuForegroundVisible;
     private bool _liveHudQuickHidden;
@@ -117,7 +120,8 @@ public partial class App : System.Windows.Application
         }
 
         _autoExitSessionRequested = launchOsuArg || autoExitArg;
-        _appStartedUtc = DateTimeOffset.UtcNow;
+        Interlocked.Exchange(ref _appStartedTicks, DateTimeOffset.UtcNow.UtcTicks);
+        ResetLifecycleLog($"OnStartup pid={Environment.ProcessId} args=[{string.Join(' ', e.Args)}] autoExitArg={autoExitArg} launchOsuArg={launchOsuArg}");
         StartSingleInstanceActivationListener();
 
         // Core services (edition-isolated AppData folder & library backend)
@@ -189,7 +193,7 @@ public partial class App : System.Windows.Application
         if (_osuTracker.CurrentState.IsRunning || IsAnyOsuProcessAlive())
         {
             _everSawOsuRunning = true;
-            _osuLastSeenAliveUtc = DateTimeOffset.UtcNow;
+            Interlocked.Exchange(ref _osuLastSeenAliveTicks, DateTimeOffset.UtcNow.UtcTicks);
             _wasOsuRunning = _osuTracker.CurrentState.IsRunning;
         }
         ApplyHostSettings(_settings.Current);
@@ -240,6 +244,7 @@ public partial class App : System.Windows.Application
         _overlayWindow.WebMessageReceived += json => _ = _bridge.HandleWebMessageAsync(json);
         _overlayWindow.OverlayHidden += () =>
         {
+            _isStandaloneWindowVisible = false;
             _bridge.BroadcastEvent("overlay:closed", null, forceWhileHidden: true);
             RefreshFloatingHandle();
             RefreshLiveHud();
@@ -294,7 +299,7 @@ public partial class App : System.Windows.Application
             if (state.IsRunning)
             {
                 _everSawOsuRunning = true;
-                _osuLastSeenAliveUtc = DateTimeOffset.UtcNow;
+                Interlocked.Exchange(ref _osuLastSeenAliveTicks, DateTimeOffset.UtcNow.UtcTicks);
                 CancelPendingTosuIdleStop();
                 if (!_wasOsuRunning)
                 {
@@ -521,12 +526,14 @@ public partial class App : System.Windows.Application
 
         _floatingHandle.Hide();
         _liveHudWindow.Hide();
+        _isStandaloneWindowVisible = false;
         await _overlayWindow.ShowAttachedToOsuAsync(osuState);
         BroadcastFreshStateToWebView(inspectBeatmap);
     }
 
     private async Task OpenStandaloneAsync(BeatmapsetItem? inspectBeatmap = null)
     {
+        _isStandaloneWindowVisible = true;
         await _overlayWindow.ShowStandaloneAsync();
         BroadcastFreshStateToWebView(inspectBeatmap);
     }
@@ -819,55 +826,105 @@ public partial class App : System.Windows.Application
 
     private void StartAutoExitWatchdog()
     {
-        _autoExitWatchdogTimer?.Stop();
-        _autoExitWatchdogTimer = new System.Windows.Threading.DispatcherTimer(
+        _autoExitWatchdogTimer?.Dispose();
+        // Run on a dedicated ThreadPool Timer (independent of WPF DispatcherPriority.Background / WebView2 suspend / EcoQoS)
+        _autoExitWatchdogTimer = new System.Threading.Timer(
+            _ => EvaluateAutoExitWatchdog(),
+            null,
             TimeSpan.FromSeconds(2),
-            System.Windows.Threading.DispatcherPriority.Background,
-            (_, _) => EvaluateAutoExitWatchdog(),
-            Dispatcher);
-        _autoExitWatchdogTimer.Start();
+            TimeSpan.FromSeconds(2));
     }
 
     private void EvaluateAutoExitWatchdog()
     {
+        if (_isShuttingDown || Interlocked.Exchange(ref _watchdogBusy, 1) != 0)
+            return;
+
+        try
+        {
+            EvaluateAutoExitWatchdogCore();
+        }
+        catch (Exception ex)
+        {
+            LogLifecycle($"Watchdog EXCEPTION: {ex}");
+        }
+        finally
+        {
+            Volatile.Write(ref _watchdogBusy, 0);
+        }
+    }
+
+    private void EvaluateAutoExitWatchdogCore()
+    {
         if (_isShuttingDown)
             return;
 
-        var osuAlive = _osuTracker.CurrentState.IsRunning || IsAnyOsuProcessAlive();
+        // Trust OS process list directly (zero OpenProcess) — never let a stale window handle keep the process alive.
+        var osuAlive = IsAnyOsuProcessAlive();
         var now = DateTimeOffset.UtcNow;
         if (osuAlive)
         {
             _everSawOsuRunning = true;
-            _osuLastSeenAliveUtc = now;
+            Interlocked.Exchange(ref _osuLastSeenAliveTicks, now.UtcTicks);
             return;
         }
+
+        var lastSeenTicks = Interlocked.Read(ref _osuLastSeenAliveTicks);
+        var sinceLastSeen = lastSeenTicks > 0
+            ? (now - new DateTimeOffset(lastSeenTicks, TimeSpan.Zero))
+            : TimeSpan.Zero;
+        var sinceStart = now - new DateTimeOffset(Interlocked.Read(ref _appStartedTicks), TimeSpan.Zero);
 
         // Also ensure managed tosu stops if osu! process vanished without a clean window transition
         if (_everSawOsuRunning &&
             _settings.Current.OnlyRunTosuWithOsu &&
             _tosuManager.IsManagedRunning &&
-            _osuLastSeenAliveUtc.HasValue &&
-            (now - _osuLastSeenAliveUtc.Value).TotalSeconds >= 5.0)
+            lastSeenTicks > 0 &&
+            sinceLastSeen.TotalSeconds >= 5.0)
         {
+            LogLifecycle("Watchdog stopping managed tosu.exe");
             _tosuManager.StopManaged();
-            _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload());
+            _ = Dispatcher.BeginInvoke(() => _bridge.BroadcastEvent("status:updated", _bridge.BuildStatusPayload()));
         }
 
         var autoExitEnabled = _autoExitSessionRequested || _settings.Current.AutoExitWithOsu;
-        var standaloneVisible = _overlayWindow.IsStandaloneMode && _overlayWindow.IsOverlayVisible;
-        var sinceLastSeen = _osuLastSeenAliveUtc.HasValue ? (now - _osuLastSeenAliveUtc.Value) : TimeSpan.Zero;
-        var sinceStart = now - _appStartedUtc;
+        var standaloneVisible = _isStandaloneWindowVisible;
 
-        if (OsuLaunchAutomationService.ShouldAutoExitNow(
-                autoExitEnabled: autoExitEnabled,
-                launchedForOsuSession: _autoExitSessionRequested,
-                osuCurrentlyAlive: false,
-                everSawOsuAlive: _everSawOsuRunning,
-                standaloneWindowVisible: standaloneVisible,
-                timeSinceOsuLastSeen: sinceLastSeen,
-                timeSinceAppStart: sinceStart))
+        var shouldExit = OsuLaunchAutomationService.ShouldAutoExitNow(
+            autoExitEnabled: autoExitEnabled,
+            launchedForOsuSession: _autoExitSessionRequested,
+            osuCurrentlyAlive: false,
+            everSawOsuAlive: _everSawOsuRunning,
+            standaloneWindowVisible: standaloneVisible,
+            timeSinceOsuLastSeen: sinceLastSeen,
+            timeSinceAppStart: sinceStart);
+
+        LogLifecycleThrottled(
+            $"Watchdog: osuProcAlive=False everSaw={_everSawOsuRunning} " +
+            $"autoExit={autoExitEnabled} standaloneVis={standaloneVisible} " +
+            $"sinceLastSeen={sinceLastSeen.TotalSeconds:0.0}s sinceStart={sinceStart.TotalSeconds:0.0}s shouldExit={shouldExit}");
+
+        if (shouldExit && Interlocked.Exchange(ref _watchdogExitScheduled, 1) == 0)
         {
-            ShutdownApp();
+            LogLifecycle("Watchdog triggering ShutdownApp()");
+            // Arm an unconditional background failsafe BEFORE invoking UI thread, in case UI thread is stalled
+            _ = Task.Delay(3500).ContinueWith(_ =>
+            {
+                LogLifecycle("Watchdog hard failsafe Environment.Exit(0)");
+                SafeCleanup(() => _tosuManager.Dispose());
+                SafeCleanup(() => _trayManager.Dispose());
+                Environment.Exit(0);
+            }, TaskScheduler.Default);
+
+            try
+            {
+                Dispatcher.BeginInvoke(ShutdownApp);
+            }
+            catch
+            {
+                SafeCleanup(() => _tosuManager.Dispose());
+                Environment.Exit(0);
+            }
         }
     }
 
@@ -939,11 +996,12 @@ public partial class App : System.Windows.Application
         if (_isShuttingDown)
             return;
         _isShuttingDown = true;
+        LogLifecycle("ShutdownApp() entered");
 
         CancelPendingTosuIdleStop();
         if (_autoExitWatchdogTimer is not null)
         {
-            _autoExitWatchdogTimer.Stop();
+            _autoExitWatchdogTimer.Dispose();
             _autoExitWatchdogTimer = null;
         }
 
@@ -974,10 +1032,55 @@ public partial class App : System.Windows.Application
         SafeCleanup(() => _singleInstanceMutex?.ReleaseMutex());
         SafeCleanup(() => _singleInstanceMutex?.Dispose());
 
+        LogLifecycle("ShutdownApp() calling Shutdown(0)");
         Shutdown(0);
 
         // Failsafe: ensure suspended WebView2 COM / WinForms message hooks can never hold the process alive after Shutdown(0)
-        _ = Task.Delay(1500).ContinueWith(_ => Environment.Exit(0), TaskScheduler.Default);
+        _ = Task.Delay(1500).ContinueWith(_ =>
+        {
+            LogLifecycle("ShutdownApp() failsafe Environment.Exit(0)");
+            Environment.Exit(0);
+        }, TaskScheduler.Default);
+    }
+
+    private DateTimeOffset _lastLifecycleLogUtc = DateTimeOffset.MinValue;
+    private string _lastLifecycleSummary = string.Empty;
+
+    private static string LifecycleLogPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        AppDataFolderName,
+        "lifecycle.log");
+
+    private static void ResetLifecycleLog(string firstLine)
+    {
+        try
+        {
+            var path = LifecycleLogPath;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, $"[{DateTimeOffset.Now:HH:mm:ss.fff}] {firstLine}{Environment.NewLine}");
+        }
+        catch { }
+    }
+
+    private static void LogLifecycle(string line)
+    {
+        try
+        {
+            File.AppendAllText(LifecycleLogPath, $"[{DateTimeOffset.Now:HH:mm:ss.fff}] {line}{Environment.NewLine}");
+        }
+        catch { }
+    }
+
+    private void LogLifecycleThrottled(string summary)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (!string.Equals(summary, _lastLifecycleSummary, StringComparison.Ordinal) ||
+            (now - _lastLifecycleLogUtc).TotalSeconds >= 10)
+        {
+            _lastLifecycleSummary = summary;
+            _lastLifecycleLogUtc = now;
+            LogLifecycle(summary);
+        }
     }
 
     private static void SafeCleanup(Action action)

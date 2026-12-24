@@ -465,6 +465,18 @@ public partial class OverlayWindow : Window
         {
             e.Cancel = true;
             HideOverlay();
+            return;
+        }
+
+        // Explicitly tear down WebView2 child processes (msedgewebview2.exe) on final shutdown
+        try
+        {
+            _suspendCts?.Cancel();
+            WebView?.Dispose();
+        }
+        catch
+        {
+            // Ignore teardown errors during shutdown
         }
     }
 

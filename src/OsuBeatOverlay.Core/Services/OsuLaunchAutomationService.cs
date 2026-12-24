@@ -359,7 +359,7 @@ public sealed class OsuLaunchAutomationService
                     new XElement(ns + "RunOnlyIfIdle", "false"),
                     new XElement(ns + "WakeToRun", "false"),
                     new XElement(ns + "ExecutionTimeLimit", "PT0S"),
-                    new XElement(ns + "Priority", "7")),
+                    new XElement(ns + "Priority", "5")),
                 new XElement(ns + "Actions",
                     new XAttribute("Context", "Author"),
                     new XElement(ns + "Exec",

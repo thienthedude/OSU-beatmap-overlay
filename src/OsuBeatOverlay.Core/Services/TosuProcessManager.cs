@@ -280,6 +280,9 @@ public sealed partial class TosuProcessManager : IDisposable
         AppSettings? hudSettings = null,
         bool allowStartProcess = true)
     {
+        Process? processToKill = null;
+        var shouldNotify = false;
+
         lock (_lock)
         {
             if (_disposed) return;
@@ -289,54 +292,75 @@ public sealed partial class TosuProcessManager : IDisposable
 
             if (!liveHudEnabled || !autoManageTosu)
             {
-                StopManagedLocked();
-                StateChanged?.Invoke();
-                return;
+                processToKill = DetachManagedLocked();
+                shouldNotify = true;
             }
-
-            if (string.IsNullOrWhiteSpace(_lastResolvedPath))
+            else if (string.IsNullOrWhiteSpace(_lastResolvedPath))
             {
-                StopManagedLocked();
+                processToKill = DetachManagedLocked();
                 _lastError = "Không tìm thấy tosu.exe (chọn đường dẫn trong Cài đặt hoặc đặt vào tools/tosu/tosu.exe).";
-                StateChanged?.Invoke();
-                return;
+                shouldNotify = true;
             }
-
-            if (!allowStartProcess)
+            else if (!allowStartProcess)
             {
-                StopManagedLocked();
-                StateChanged?.Invoke();
-                return;
+                processToKill = DetachManagedLocked();
+                shouldNotify = true;
             }
-
-            // Already running our managed process for the same path, port & ingame overlay flag?
-            var desiredPort = ExtractPort(telemetryEndpoint, 24050);
-            if (_managedProcess is not null && !_managedProcess.HasExited)
+            else
             {
-                if (string.Equals(_managedSourcePath, _lastResolvedPath, StringComparison.OrdinalIgnoreCase) &&
-                    _managedPort == desiredPort &&
-                    _managedIngameOverlay == enableIngameOverlay)
+                // Already running our managed process for the same path, port & ingame overlay flag?
+                var desiredPort = ExtractPort(telemetryEndpoint, 24050);
+                if (_managedProcess is not null && !_managedProcess.HasExited)
                 {
-                    if (!string.IsNullOrWhiteSpace(_managedRuntimePath))
+                    if (string.Equals(_managedSourcePath, _lastResolvedPath, StringComparison.OrdinalIgnoreCase) &&
+                        _managedPort == desiredPort &&
+                        _managedIngameOverlay == enableIngameOverlay)
                     {
-                        TosuIngameHudExporter.EnsureIngameHudAssets(_managedRuntimePath, hudSettings);
+                        if (!string.IsNullOrWhiteSpace(_managedRuntimePath))
+                        {
+                            TosuIngameHudExporter.EnsureIngameHudAssets(_managedRuntimePath, hudSettings);
+                        }
+                        shouldNotify = true;
                     }
-                    StateChanged?.Invoke();
-                    return;
+                    else
+                    {
+                        processToKill = DetachManagedLocked();
+                    }
                 }
-                StopManagedLocked();
             }
+        }
+
+        // Kill & dispose previous process OUTSIDE _lock to prevent ABBA deadlock with Process.Exited / OutputDataReceived!
+        if (processToKill is not null)
+        {
+            KillAndDisposeDetachedProcess(processToKill);
+        }
+
+        if (shouldNotify)
+        {
+            StateChanged?.Invoke();
+            return;
+        }
+
+        lock (_lock)
+        {
+            if (_disposed || !liveHudEnabled || !autoManageTosu || !allowStartProcess || string.IsNullOrWhiteSpace(_lastResolvedPath))
+                return;
 
             // Don't spawn a duplicate if user already launched tosu externally
             if (IsAnyTosuRunning())
             {
-                StateChanged?.Invoke();
-                return;
+                shouldNotify = true;
             }
-
-            StartManagedLocked(_lastResolvedPath, telemetryEndpoint, enableIngameOverlay, hudSettings);
-            StateChanged?.Invoke();
+            else
+            {
+                StartManagedLocked(_lastResolvedPath, telemetryEndpoint, enableIngameOverlay, hudSettings);
+                shouldNotify = true;
+            }
         }
+
+        if (shouldNotify)
+            StateChanged?.Invoke();
     }
 
     public void Restart(
@@ -345,23 +369,35 @@ public sealed partial class TosuProcessManager : IDisposable
         bool enableIngameOverlay = false,
         AppSettings? hudSettings = null)
     {
+        Process? oldProc;
         lock (_lock)
         {
             if (_disposed) return;
-            StopManagedLocked();
+            oldProc = DetachManagedLocked();
+        }
+
+        if (oldProc is not null)
+        {
+            KillAndDisposeDetachedProcess(oldProc);
+        }
+
+        lock (_lock)
+        {
+            if (_disposed) return;
             _lastResolvedPath = ResolveTosuExecutablePath(configuredTosuPath, appDataFolderName: _appDataFolderName);
             _lastError = string.Empty;
 
             if (string.IsNullOrWhiteSpace(_lastResolvedPath))
             {
                 _lastError = "Không tìm thấy tosu.exe.";
-                StateChanged?.Invoke();
-                return;
             }
-
-            StartManagedLocked(_lastResolvedPath, telemetryEndpoint, enableIngameOverlay, hudSettings);
-            StateChanged?.Invoke();
+            else
+            {
+                StartManagedLocked(_lastResolvedPath, telemetryEndpoint, enableIngameOverlay, hudSettings);
+            }
         }
+
+        StateChanged?.Invoke();
     }
 
     public static void EnsureSilentSafeTosuEnv(
@@ -586,14 +622,22 @@ public sealed partial class TosuProcessManager : IDisposable
 
     public void StopManaged()
     {
+        Process? proc;
         lock (_lock)
         {
-            StopManagedLocked();
+            proc = DetachManagedLocked();
         }
+
+        // Kill & dispose OUTSIDE _lock so Process.Exited / OutputDataReceived callbacks never deadlock on _lock!
+        if (proc is not null)
+        {
+            KillAndDisposeDetachedProcess(proc);
+        }
+
         StateChanged?.Invoke();
     }
 
-    private void StopManagedLocked()
+    private Process? DetachManagedLocked()
     {
         var proc = _managedProcess;
         _managedProcess = null;
@@ -601,9 +645,22 @@ public sealed partial class TosuProcessManager : IDisposable
         _managedRuntimePath = string.Empty;
         _managedPort = 0;
         _managedIngameOverlay = false;
+        return proc;
+    }
 
-        if (proc is null)
-            return;
+    private static void KillAndDisposeDetachedProcess(Process proc)
+    {
+        try
+        {
+            proc.CancelOutputRead();
+        }
+        catch { }
+
+        try
+        {
+            proc.CancelErrorRead();
+        }
+        catch { }
 
         try
         {
@@ -616,16 +673,22 @@ public sealed partial class TosuProcessManager : IDisposable
         }
         finally
         {
-            proc.Dispose();
+            try { proc.Dispose(); } catch { }
         }
     }
 
     public void Dispose()
     {
+        Process? proc;
         lock (_lock)
         {
             _disposed = true;
-            StopManagedLocked();
+            proc = DetachManagedLocked();
+        }
+
+        if (proc is not null)
+        {
+            KillAndDisposeDetachedProcess(proc);
         }
     }
 }
